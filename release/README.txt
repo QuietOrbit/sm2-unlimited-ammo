@@ -4,8 +4,7 @@ Version {version} - works on game patch {game_version}
 WHAT IT DOES
 ------------
 Space Marine Power Tools is a set of options. The installer asks which ones
-you want, and you must pick at least one. Mix them however you like, from a
-single small change to a full Primarch.
+you want, and you must pick at least one. Mix them however you like.
 
   Infinite ammo             Reserve ammo never runs out (you still reload), or
                             magazines never empty (no reload). Both modes also
@@ -17,9 +16,17 @@ single small change to a full Primarch.
   Bonus damage              Your firearm and melee damage is 150%, 200% or 300% of normal.
   Immovable                 Enemy attacks no longer push or stagger you. Your own
                             grenades and explosions stop pushing and hurting you.
+  Unlock all weapon versions
+                            Every weapon version unlocks without spending experience,
+                            money or blueprint data. You may need to unlock a weapon's
+                            first section yourself before its other versions open.
+                            Heroic versions are untested.
+  Unlock weapon skins       Skins earned from the honor shop, horde mode, missions and
+                            the research center unlock. DLC and Twitch skins stay locked.
 
 Everything applies to Campaign and Operations/Siege. PvP (Eternal War) is NOT
-affected. Enemy weapons are never changed, so enemies keep their own accuracy.
+affected, except that weapon versions also unlock in PvP, because the game keeps
+weapon progression for both modes in one file. Enemy weapons are never changed, so enemies keep their own accuracy.
 
 
 INSTALL - VORTEX / MOD ORGANIZER 2
@@ -31,12 +38,14 @@ To change your choices later, reinstall the mod.
 
 INSTALL - MANUAL
 ----------------
-The "Manual install" folder holds one pak for every combination, in three
+The "Manual install" folder holds one pak for every combination, in five
 folders. Each folder covers a separate set of game files.
 
   Combat        infinite ammo, perfect accuracy, immovable
   Abilities     unlimited grenades
   Difficulty    invulnerable, bonus damage
+  WeaponUnlock  unlock all weapon versions
+  SkinUnlock    unlock weapon skins
 
 1. Open: <game folder>\client_pc\root\mods
    (create the "mods" folder if it doesn't exist)
@@ -86,6 +95,8 @@ will conflict. The mod listed HIGHER in pak_config.yaml wins.
                the enemy melee weapon files in ssl/weapons/melee/weapon_descriptions/melee_weapon_descs (immovable)
   Abilities    ssl/abilities/ability_library.sso
   Difficulty   ssl/game_mode/difficulty_system/difficulty_presets_library.sso
+  WeaponUnlock ssl/main/user/progression/weapons_mastery/weapon_mastery_progression_library.sso
+  SkinUnlock   ssl/main/user/progression/weapons_mastery/appearance/weapon_appearance_library_pve.sso
 
 Known conflicts: Primarch - Power Fantasy and other infinite-ammo mods.
 Turn off any other infinite-ammo mod before using this one.

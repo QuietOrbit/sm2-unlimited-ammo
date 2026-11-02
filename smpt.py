@@ -16,6 +16,10 @@ Options:
     --damage PERCENT           your firearm and melee damage as a percent of normal; 200 is double
     --no-knockback             enemy attacks, melee and ranged, no longer push or stagger you,
                                and your own grenades and explosions stop pushing and hurting you
+    --unlock-weapons           every weapon version unlocks without spending experience, money
+                               or blueprint data (heroic versions are untested)
+    --unlock-skins             weapon skins that are earned in honor shop, horde mode, missions
+                               and the research center unlock; DLC and Twitch skins stay locked
 
 --spread only touches your weapons, never enemy weapons. --invulnerable changes the
 damage you take from enemies; health and armor have no separate switch because the game
@@ -23,7 +27,8 @@ scales damage per source before it splits between them.
 
 An enabled Astartes Overhaul is detected and built on top of, like build_mod.py.
 SMPT replaces any Unlimited Ammo paks that are installed, since it covers the same files.
-PvP data is never touched.
+PvP combat data is never touched. --unlock-weapons is the one exception: the game keeps
+weapon progression in a single file, so it unlocks versions in PvP too.
 """
 import argparse
 import re
@@ -38,7 +43,8 @@ import build_mod as b
 # Two paks that replace the same file would override each other, so every option that
 # touches a file lives in the same family.
 COMBAT, ABILITIES, DIFFICULTY = "Combat", "Abilities", "Difficulty"
-FAMILIES = [COMBAT, ABILITIES, DIFFICULTY]
+WEAPON_UNLOCK, SKIN_UNLOCK = "WeaponUnlock", "SkinUnlock"
+FAMILIES = [COMBAT, ABILITIES, DIFFICULTY, WEAPON_UNLOCK, SKIN_UNLOCK]
 # "SMPT.pak" is the single pak that earlier local builds installed.
 MANAGED = [*(f"SMPT_{family}.pak" for family in FAMILIES), "SMPT.pak", *b.MANAGED_PAKS]
 
@@ -49,6 +55,15 @@ DAMAGE_LEVELS = [150, 200, 300]
 
 DAMAGER_FILE = "ssl/damage/damager/damager_descriptions_library.sso"
 DIFFICULTY_FILE = "ssl/game_mode/difficulty_system/difficulty_presets_library.sso"
+MASTERY_FILE = "ssl/main/user/progression/weapons_mastery/weapon_mastery_progression_library.sso"
+APPEARANCE_FILE = "ssl/main/user/progression/weapons_mastery/appearance/weapon_appearance_library_pve.sso"
+
+WEAPON_REQUIREMENT = re.compile(
+    r"^(?P<head>[ \t]*(?:requiredExperience|requiredBlueprintData|moneyCost|blueprintDataToMaster)   =   )(?P<value>[\d.]+)$")
+BLOCK_START = re.compile(r"^(?P<indent>[ \t]*)(?P<name>\w+)   =   \{$")
+# Locks a player earns by playing or spending in-game currency. DLC and entitlement locks
+# (requiredDlcLock, prosEntitlementLock) gate paid content and are deliberately left alone.
+EARNED_SKIN_LOCKS = {"honorShopLock", "hordemodeRewardLock", "pveMissionLock", "researchCenterRewardLock"}
 
 # Weapon names that belong to the player. Everything else in the PvE firearm library is
 # an enemy weapon, and perfect accuracy for those would only make fights harder.
@@ -279,16 +294,64 @@ def patch_damage_dealt(text: str, percent: float) -> tuple[str, int]:
     return add_player_modifiers(text, [(kind, percent - 100, "PERCENT_SUM") for kind in DAMAGE_DEALT])
 
 
+def remove_blocks(text: str, names: set[str]) -> tuple[str, dict[str, int]]:
+    """Delete every block whose key is in `names`. Returns (text, blocks removed per name)."""
+    out: list[str] = []
+    removed: dict[str, int] = {}
+    close = None
+    for line in text.split("\r\n"):
+        if close is not None:
+            if line == close:
+                close = None
+            continue
+        m = BLOCK_START.match(line)
+        if m and m.group("name") in names:
+            close = f"{m.group('indent')}}}"
+            removed[m.group("name")] = removed.get(m.group("name"), 0) + 1
+            continue
+        out.append(line)
+    return "\r\n".join(out), removed
+
+
+def patch_unlock_weapons(text: str) -> tuple[str, int]:
+    """Zero what every weapon tier and version costs and drop the honor shop locks.
+
+    Returns (text, requirements zeroed). The game keeps PvE and PvP weapon progression
+    in this one file, so the change reaches both.
+    """
+    lines = text.split("\r\n")
+    zeroed = 0
+    for i, line in enumerate(lines):
+        m = WEAPON_REQUIREMENT.match(line)
+        if m and float(m.group("value")) != 0:
+            lines[i] = f"{m.group('head')}0"
+            zeroed += 1
+    text, locks = remove_blocks("\r\n".join(lines), {"honorShopLock"})
+    if zeroed == 0 or not locks:
+        raise b.FormatChanged("no weapon unlock requirements found")
+    return text, zeroed + locks["honorShopLock"]
+
+
+def patch_unlock_skins(text: str) -> tuple[str, int]:
+    """Remove the earned-by-play locks from every weapon skin pack. Returns (text, locks removed)."""
+    text, removed = remove_blocks(text, EARNED_SKIN_LOCKS)
+    if not removed:
+        raise b.FormatChanged("no weapon skin locks found")
+    return text, sum(removed.values())
+
+
 def options(ammo=None, grenades=False, spread=None, ability=False, invulnerable=False,
-            damage=None, no_knockback=False) -> argparse.Namespace:
+            damage=None, no_knockback=False, unlock_weapons=False, unlock_skins=False) -> argparse.Namespace:
     return argparse.Namespace(ammo=ammo, grenades=grenades, spread=spread, ability=ability,
-                              invulnerable=invulnerable, damage=damage, no_knockback=no_knockback)
+                              invulnerable=invulnerable, damage=damage, no_knockback=no_knockback,
+                              unlock_weapons=unlock_weapons, unlock_skins=unlock_skins)
 
 
 def chosen(opts: argparse.Namespace) -> bool:
     """True when at least one option is switched on."""
     return bool(opts.ammo or opts.grenades or opts.spread is not None or opts.ability
-                or opts.invulnerable or opts.damage is not None or opts.no_knockback)
+                or opts.invulnerable or opts.damage is not None or opts.no_knockback
+                or opts.unlock_weapons or opts.unlock_skins)
 
 
 def family_parts(opts: argparse.Namespace) -> dict[str, list[str]]:
@@ -302,6 +365,8 @@ def family_parts(opts: argparse.Namespace) -> dict[str, list[str]]:
                     *(["Abilities"] if opts.ability else [])],
         DIFFICULTY: [*(["Invulnerable"] if opts.invulnerable else []),
                      *([f"Damage{opts.damage:g}"] if opts.damage is not None else [])],
+        WEAPON_UNLOCK: ["Versions"] if opts.unlock_weapons else [],
+        SKIN_UNLOCK: ["Skins"] if opts.unlock_skins else [],
     }
 
 
@@ -310,6 +375,10 @@ def family_of(name: str) -> str:
         return ABILITIES
     if name == DIFFICULTY_FILE:
         return DIFFICULTY
+    if name == MASTERY_FILE:
+        return WEAPON_UNLOCK
+    if name == APPEARANCE_FILE:
+        return SKIN_UNLOCK
     return COMBAT
 
 
@@ -318,7 +387,9 @@ def patch_files(read, game_names: list[str], opts: argparse.Namespace) -> tuple[
     wanted = [b.AMMO_FILES if (opts.ammo or opts.spread is not None or opts.no_knockback) else [],
               [b.ABILITY_FILE] if (opts.ability or opts.grenades) else [],
               [DAMAGER_FILE] if opts.no_knockback else [],
-              [DIFFICULTY_FILE] if (opts.invulnerable or opts.damage is not None) else []]
+              [DIFFICULTY_FILE] if (opts.invulnerable or opts.damage is not None) else [],
+              [MASTERY_FILE] if opts.unlock_weapons else [],
+              [APPEARANCE_FILE] if opts.unlock_skins else []]
     names = list(dict.fromkeys(name for group in wanted for name in group))
     enemy_melee = [n for n in game_names if opts.no_knockback and ENEMY_MELEE_FILE.match(n)]
     names += enemy_melee
@@ -357,6 +428,10 @@ def patch_files(read, game_names: list[str], opts: argparse.Namespace) -> tuple[
         files[DIFFICULTY_FILE], counts["invulnerable"] = patch_damage_taken(files[DIFFICULTY_FILE])
     if opts.damage is not None:
         files[DIFFICULTY_FILE], counts["damage"] = patch_damage_dealt(files[DIFFICULTY_FILE], opts.damage)
+    if opts.unlock_weapons:
+        files[MASTERY_FILE], counts["unlock weapons"] = patch_unlock_weapons(files[MASTERY_FILE])
+    if opts.unlock_skins:
+        files[APPEARANCE_FILE], counts["unlock skins"] = patch_unlock_skins(files[APPEARANCE_FILE])
     return files, original, counts
 
 
@@ -419,6 +494,8 @@ def guided() -> argparse.Namespace:
             damage=choose("Bonus damage", [("n", "off", None), ("1", "150% of normal", 150),
                                            ("2", "200% of normal", 200), ("3", "300% of normal", 300)]),
             no_knockback=choose("Immovable (enemy attacks and explosions no longer push or stagger you)", [off, yes]),
+            unlock_weapons=choose("Unlock all weapon versions", [off, yes]),
+            unlock_skins=choose("Unlock weapon skins (DLC and Twitch skins stay locked)", [off, yes]),
         )
         if chosen(opts):
             return opts
@@ -438,6 +515,8 @@ def main() -> int:
     ap.add_argument("--invulnerable", action="store_true")
     ap.add_argument("--damage", type=float, metavar="PERCENT")
     ap.add_argument("--no-knockback", action="store_true")
+    ap.add_argument("--unlock-weapons", action="store_true")
+    ap.add_argument("--unlock-skins", action="store_true")
     opts = ap.parse_args()
 
     if opts.spread is not None and opts.spread < 0:

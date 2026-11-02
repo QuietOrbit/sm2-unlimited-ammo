@@ -37,6 +37,8 @@ TOOLS = [
     ("invulnerable", "Invulnerable", "You take no damage from enemies, explosions, or teammates."),
     ("damage_on", "Bonus damage", "Your firearm and melee damage rises. A second screen picks how far."),
     ("knockback", "Immovable", "Enemy attacks no longer push or stagger you, and your own grenades and explosions stop pushing and hurting you."),
+    ("unlock_weapons", "Unlock all weapon versions", "Every weapon version unlocks without spending experience, money, or blueprint data."),
+    ("unlock_skins", "Unlock weapon skins", "Skins earned from the honor shop, horde mode, missions, and the research center unlock. DLC and Twitch skins stay locked."),
 ]
 
 # (step name, flag that shows the step, flag it sets, [(label, value, description)])
@@ -64,6 +66,8 @@ def combinations() -> list[tuple[str, list[tuple[str, str]], "smpt.argparse.Name
                      *([("knockback", "on")] if kb else [])]
             out.append((smpt.COMBAT, flags, smpt.options(ammo=ammo, spread=spread, no_knockback=kb)))
     out.append((smpt.ABILITIES, [("grenades", "on")], smpt.options(grenades=True)))
+    out.append((smpt.WEAPON_UNLOCK, [("unlock_weapons", "on")], smpt.options(unlock_weapons=True)))
+    out.append((smpt.SKIN_UNLOCK, [("unlock_skins", "on")], smpt.options(unlock_skins=True)))
     for invulnerable, damage in itertools.product([False, True], [None, *smpt.DAMAGE_LEVELS]):
         if invulnerable or damage is not None:
             flags = [*([("invulnerable", "on")] if invulnerable else []),
@@ -149,7 +153,7 @@ def info_xml() -> str:
   <Author>{escape(AUTHOR)}</Author>
   <Version>{VERSION}</Version>
   <Website>{escape(NEXUS_URL)}</Website>
-  <Description>A set of options for Space Marine 2: infinite ammo, unlimited grenades, perfect accuracy, invulnerability, bonus damage, and no knockback. Works on game patch {GAME_VERSION}.</Description>
+  <Description>A set of options for Space Marine 2: infinite ammo, unlimited grenades, perfect accuracy, invulnerability, bonus damage, no knockback, and weapon unlocks. Works on game patch {GAME_VERSION}.</Description>
 </fomod>
 """
 

@@ -200,13 +200,45 @@ def check_smpt(game: Path) -> list[str]:
     return failures
 
 
+def check_unlocks(game: Path) -> list[str]:
+    """The unlock options clear what they should and leave paid-content locks and the rest alone."""
+    failures = []
+    source = game / "client_pc" / "root" / "paks" / "client" / "default" / "default_other.pak"
+    with zipfile.ZipFile(source) as z:
+        mastery, looks = z.read(smpt.MASTERY_FILE).decode("utf-8"), z.read(smpt.APPEARANCE_FILE).decode("utf-8")
+
+    patched, n = smpt.patch_unlock_weapons(mastery)
+    if re.search(r"(requiredExperience|requiredBlueprintData|moneyCost|blueprintDataToMaster)   =   [1-9.]", patched):
+        failures.append("unlock weapons: a requirement or cost is still above zero")
+    if "honorShopLock" in patched:
+        failures.append("unlock weapons: honor shop locks left in place")
+    kept = lambda text: [l for l in text.split("\r\n") if not re.search(
+        r"requiredExperience|requiredBlueprintData|moneyCost|blueprintDataToMaster|honorShopLock|requiredItemUid|HonorShopLockReason", l)
+        and l.strip() != "}"]
+    if kept(patched) != kept(mastery):
+        failures.append("unlock weapons: changed lines outside the requirements and locks")
+    if patched.count("{") != patched.count("}") or patched.count("[") != patched.count("]"):
+        failures.append("unlock weapons: unbalanced brackets")
+
+    patched, n = smpt.patch_unlock_skins(looks)
+    for lock in smpt.EARNED_SKIN_LOCKS:
+        if f"{lock}   =   {{" in patched:
+            failures.append(f"unlock skins: {lock} left in place")
+    for paid in ("requiredDlcLock", "prosEntitlementLock"):
+        if patched.count(f"{paid}   =   {{") != looks.count(f"{paid}   =   {{") or not looks.count(paid):
+            failures.append(f"unlock skins: {paid} count changed, paid content must stay locked")
+    if patched.count("{") != patched.count("}") or patched.count("[") != patched.count("]"):
+        failures.append("unlock skins: unbalanced brackets")
+    return failures
+
+
 def check_guided() -> list[str]:
     """The guided install asks again until something is chosen, and maps answers to options."""
     failures = []
     real_input = builtins.input
     try:
         # Everything off, then (second round) ammo=bottomless, grenades=y, rest left blank.
-        answers = iter([""] * 6 + ["b", "y"] + [""] * 4)
+        answers = iter([""] * 8 + ["b", "y"] + [""] * 6)
         builtins.input = lambda *_: next(answers)
         with contextlib.redirect_stdout(io.StringIO()):
             opts = smpt.guided()
@@ -263,9 +295,11 @@ def check_builds(game: Path) -> list[str]:
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp)
         everything = smpt.options(ammo="no-reload", grenades=True, spread=0,
-                                  invulnerable=True, damage=200, no_knockback=True)
+                                  invulnerable=True, damage=200, no_knockback=True,
+                                  unlock_weapons=True, unlock_skins=True)
         paks, _ = smpt.build(source, None, everything, out)
-        if paks != ["SMPT_Combat.pak", "SMPT_Abilities.pak", "SMPT_Difficulty.pak"]:
+        if paks != ["SMPT_Combat.pak", "SMPT_Abilities.pak", "SMPT_Difficulty.pak",
+                    "SMPT_WeaponUnlock.pak", "SMPT_SkinUnlock.pak"]:
             failures.append(f"build: unexpected paks {paks}")
         owned = {}
         for pak in paks:
@@ -328,6 +362,7 @@ def main() -> int:
     failures += check_load_order()
     failures += check_weapon_patches(game)
     failures += check_smpt(game)
+    failures += check_unlocks(game)
     failures += check_guided()
     failures += check_installer()
     failures += check_builds(game)

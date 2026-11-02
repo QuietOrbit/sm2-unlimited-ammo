@@ -2,9 +2,9 @@
 
 [b]Works on patch {game_version}[/b]
 
-Space Marine Power Tools is a set of options for Space Marine 2 that you choose when you install it. Remove the behavior you dislike, such as overheating or being knocked around, or stack the options until you play as a Primarch. The installer requires at least one option, and everything else stays at the game's defaults.
+Space Marine Power Tools is a set of options for Space Marine 2 that you choose when you install it. Remove the behavior you dislike, such as overheating or being knocked around, or stack the options to make your marine much stronger. The installer requires at least one option, and everything else stays at the game's defaults.
 
-This mod was called Unlimited Ammo before version 2.0.0. Infinite ammo and unlimited grenades are still here, now alongside four more options. If an update breaks the mod, I will post a fixed version here as soon as I can.
+This mod was called Unlimited Ammo before version 2.0.0. Infinite ammo and unlimited grenades are still here, now alongside six more options. If an update breaks the mod, I will post a fixed version here as soon as I can.
 
 [size=4][b]Options[/b][/size]
 [list]
@@ -14,8 +14,10 @@ This mod was called Unlimited Ammo before version 2.0.0. Infinite ammo and unlim
 [*][b]Invulnerable.[/b] You take no damage from enemies, explosions, or teammates.
 [*][b]Bonus damage.[/b] Your firearm and melee damage becomes 150%, 200%, or 300% of normal.
 [*][b]Immovable.[/b] Enemy attacks no longer push or stagger you, and your own grenades and explosions stop pushing and hurting you.
+[*][b]Unlock all weapon versions.[/b] Every weapon version unlocks without spending experience, money, or blueprint data. You may need to unlock a weapon's first section yourself before its other versions open. Heroic versions are untested.
+[*][b]Unlock weapon skins.[/b] Skins earned from the honor shop, horde mode, missions, and the research center unlock. Some unlock right away, and the main skins open once you have unlocked the weapon. Skins from DLC or Twitch drops stay locked.
 [/list]
-The options apply to Campaign and Operations. PvP is not affected.
+The options apply to Campaign and Operations. PvP is not affected, except that unlocking weapon versions also unlocks them in PvP. The game keeps weapon progression for both modes in one file.
 
 [size=4][b]Installation[/b][/size]
 With Vortex or Mod Organizer 2 (not tested):
@@ -46,6 +48,16 @@ Each group of options installs as one pak, and a pak is only installed when one 
 [/list]
 [*]Abilities, for unlimited grenades: ssl/abilities/ability_library.sso
 [*]Difficulty, for invulnerable and bonus damage: ssl/game_mode/difficulty_system/difficulty_presets_library.sso
+[*]WeaponUnlock, for unlock all weapon versions: ssl/main/user/progression/weapons_mastery/weapon_mastery_progression_library.sso
+[*]SkinUnlock, for unlock weapon skins: ssl/main/user/progression/weapons_mastery/appearance/weapon_appearance_library_pve.sso
+[/list]
+
+[size=4][b]In development[/b][/size]
+I am working on these. They are not in the download yet.
+[list]
+[*]Both perks in a pair
+[*]Class mastery levels
+[*]Unlimited mastery points
 [/list]
 
 [size=4][b]Source code[/b][/size]
@@ -58,9 +70,9 @@ Claude Code was used in developing this mod.
 [size=4][b]Version history[/b][/size]
 [b]2.0.0[/b] (tested on patch {game_version})
 [list]
-[*]Changed: renamed from Unlimited Ammo to Space Marine Power Tools. The installer now lists six options and requires at least one.
-[*]Added: perfect accuracy, invulnerable, bonus damage, and immovable.
-[*]Changed: the options install as three paks (Combat, Abilities, and Difficulty) instead of one pak per ammo mode and one for grenades. Remove the old Unlimited Ammo paks if they remain after updating.
+[*]Changed: renamed from Unlimited Ammo to Space Marine Power Tools. The installer now lists eight options and requires at least one.
+[*]Added: perfect accuracy, invulnerable, bonus damage, immovable, unlock all weapon versions, and unlock weapon skins.
+[*]Changed: the options install as five paks (Combat, Abilities, Difficulty, WeaponUnlock, and SkinUnlock) instead of one pak per ammo mode and one for grenades. Remove the old Unlimited Ammo paks if they remain after updating.
 [*]Changed: the Patcher file now asks which options to install, the same as the installer.
 [/list]
 [b]1.1.0[/b] (tested on patch 15.2)
