@@ -236,22 +236,26 @@ def find_overhaul(mods_dir: Path) -> Path | None:
     return None
 
 
-def set_installed(mods_dir: Path, paks: list[str], above: str | None = None) -> None:
+def set_installed(mods_dir: Path, paks: list[str], above: str | None = None,
+                  managed: list[str] = MANAGED_PAKS) -> None:
     """Make exactly `paks` the installed set of this mod's paks, in files and pak_config.yaml.
 
     Earlier entries in pak_config.yaml take priority, so pass `above` (a pak name) to list
     ours just before the mod they were built on top of. Otherwise they go at the end.
+    `managed` is every pak name that may be cleaned up first.
     """
-    for name in MANAGED_PAKS:
+    for name in managed:
         if name not in paks:
             (mods_dir / name).unlink(missing_ok=True)
     for name in paks:
+        # Vortex deploys with hardlinks; unlink first so we don't overwrite its stored copy.
+        (mods_dir / name).unlink(missing_ok=True)
         shutil.copy2(DIST / name, mods_dir / name)
 
     cfg = mods_dir / "pak_config.yaml"
     original = cfg.read_text(encoding="utf-8") if cfg.exists() else ""
     text = original
-    for name in MANAGED_PAKS:
+    for name in managed:
         text = re.sub(rf"- pak: {re.escape(name)}\n(  [^\n]*\n)*", "", text)
     if text and not text.endswith("\n"):
         text += "\n"

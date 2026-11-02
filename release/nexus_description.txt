@@ -1,39 +1,51 @@
-[size=5][b]Unlimited Ammo[/b][/size]
+[size=5][b]Space Marine Power Tools[/b][/size]
 
 [b]Works on patch {game_version}[/b]
 
-If an update breaks it, I will post a fixed version here as soon as I can.
+Space Marine Power Tools is a set of options for Space Marine 2 that you choose when you install it. Remove the behavior you dislike, such as overheating or being knocked around, or stack the options until you play as a Primarch. The installer requires at least one option, and everything else stays at the game's defaults.
+
+This mod was called Unlimited Ammo before version 2.0.0. Infinite ammo and unlimited grenades are still here, now alongside four more options. If an update breaks the mod, I will post a fixed version here as soon as I can.
 
 [size=4][b]Options[/b][/size]
 [list]
-[*][b]Unlimited Reserve.[/b] Reserve ammo never runs out. Reloading works as normal.
-[*][b]No Reload.[/b] Magazines never empty, so reloading is never needed.
-[*][b]Unlimited Grenades.[/b] An optional add-on. Frag, krak, and shock grenades refill about half a second after each throw.
+[*][b]Infinite ammo.[/b] Choose unlimited reserve, where reserve ammo never runs out and you still reload, or no reload, where magazines never empty. Both choices also stop weapons from overheating.
+[*][b]Unlimited grenades.[/b] Frag, krak, and shock grenades refill about half a second after each throw.
+[*][b]Perfect accuracy.[/b] Your weapons' bullet spread is cut to half or removed. Enemy weapons are not changed.
+[*][b]Invulnerable.[/b] You take no damage from enemies, explosions, or teammates.
+[*][b]Bonus damage.[/b] Your firearm and melee damage becomes 150%, 200%, or 300% of normal.
+[*][b]Immovable.[/b] Enemy attacks no longer push or stagger you, and your own grenades and explosions stop pushing and hurting you.
 [/list]
-Both ammo modes also stop weapons from overheating. Heat-based weapons never build heat, so they never lock up.
-
-The options apply to every player weapon in PvE modes, including weapon perk variants such as the underbarrel grenade launcher. PvP is not affected.
+The options apply to Campaign and Operations. PvP is not affected.
 
 [size=4][b]Installation[/b][/size]
 With Vortex or Mod Organizer 2 (not tested):
 [list=1]
 [*]Install the main file.
-[*]Choose an ammo mode in the installer menu.
-[*]Select Unlimited Grenades as well if wanted.
+[*]Tick the tools you want on the first screen. At least one is required.
+[*]Choose a level on the screens that follow for infinite ammo, perfect accuracy, and bonus damage.
 [/list]
-Manual installation steps are in the README included in the download.
+To change your choices later, reinstall the mod. Manual installation steps are in the README included in the download.
+
+[size=4][b]Upgrading from Unlimited Ammo[/b][/size]
+The old Unlimited Ammo paks replace the same game files as the new Combat and Abilities paks, so they cannot be installed together. If UnlimitedAmmo.pak, UnlimitedAmmo_NoReload.pak, or UnlimitedGrenades.pak is still in the mods folder after updating, delete it and its lines in pak_config.yaml.
 
 [size=4][b]After a game update[/b][/size]
-A game update can change the files this mod replaces. If the game crashes after an update, disable the mod until a new version is posted here. The optional Patcher file rebuilds the mod from the installed game files in a few seconds. It requires Python 3.10 or newer.
+A game update can change the files this mod replaces. If the game crashes after an update, disable the mod until a new version is posted here. The optional Patcher file rebuilds the mod from the installed game files in a few seconds and asks the same questions as the installer. It requires Python 3.10 or newer.
 
 [size=4][b]Compatibility[/b][/size]
 This mod conflicts with any mod that replaces the same game files. When two mods replace the same file, the one listed higher in pak_config.yaml takes effect. Known conflicts are Astartes Overhaul, Primarch – Power Fantasy, and other infinite ammo mods.
 
-The files this mod replaces are listed below.
+Each group of options installs as one pak, and a pak is only installed when one of its options is chosen. The files each pak replaces are listed below.
+[list]
+[*]Combat, for infinite ammo, perfect accuracy, and immovable:
 [list]
 [*]ssl/weapons/creator/firearm_library_pve.sso
-[*]ssl/weapons/creator/customization/firearm_modificators_library.sso
-[*]ssl/abilities/ability_library.sso, only with Unlimited Grenades
+[*]ssl/weapons/creator/customization/firearm_modificators_library.sso, only with infinite ammo or perfect accuracy
+[*]ssl/damage/damager/damager_descriptions_library.sso, only with immovable
+[*]The enemy melee weapon files in ssl/weapons/melee/weapon_descriptions/melee_weapon_descs, only with immovable
+[/list]
+[*]Abilities, for unlimited grenades: ssl/abilities/ability_library.sso
+[*]Difficulty, for invulnerable and bonus damage: ssl/game_mode/difficulty_system/difficulty_presets_library.sso
 [/list]
 
 [size=4][b]Source code[/b][/size]
@@ -44,7 +56,14 @@ The source code is public on GitHub under the MIT license.
 Claude Code was used in developing this mod.
 
 [size=4][b]Version history[/b][/size]
-[b]1.1.0[/b] (tested on patch {game_version})
+[b]2.0.0[/b] (tested on patch {game_version})
+[list]
+[*]Changed: renamed from Unlimited Ammo to Space Marine Power Tools. The installer now lists six options and requires at least one.
+[*]Added: perfect accuracy, invulnerable, bonus damage, and immovable.
+[*]Changed: the options install as three paks (Combat, Abilities, and Difficulty) instead of one pak per ammo mode and one for grenades. Remove the old Unlimited Ammo paks if they remain after updating.
+[*]Changed: the Patcher file now asks which options to install, the same as the installer.
+[/list]
+[b]1.1.0[/b] (tested on patch 15.2)
 [list]
 [*]Added: weapons no longer overheat. Heat per shot and continuous heating are set to zero, and the shooting locks that apply while overheated are removed. This applies to both ammo modes.
 [*]Fixed: the underbarrel grenade launcher could show infinite ammo but stop firing once its magazine ran out. Its reserve is now filled so it keeps firing and reloading.

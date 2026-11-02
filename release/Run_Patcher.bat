@@ -1,5 +1,5 @@
 @echo off
-title Unlimited Ammo - Patcher
+title Space Marine Power Tools - Patcher
 cd /d "%~dp0"
 
 where python >nul 2>nul
@@ -10,30 +10,18 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo Unlimited Ammo - rebuilds the mod from your installed game files.
+echo Space Marine Power Tools - rebuilds the mod from your installed game files.
 echo Close the game before continuing.
 echo.
-echo   1. Unlimited reserve ammo (you still reload)
-echo   2. Unlimited ammo, no reload
-echo   3. Ammo off (grenades only)
-echo   4. Uninstall everything
+echo   1. Choose tools and install
+echo   2. Uninstall everything
 echo.
-choice /c 1234 /n /m "Choose 1-4: "
-set pick=%errorlevel%
+choice /c 12 /n /m "Choose 1 or 2: "
 
-if %pick%==4 (
-    python build_mod.py --uninstall
-    pause
-    exit /b
+if %errorlevel%==2 (
+    python smpt.py --uninstall
+) else (
+    python smpt.py
 )
-if %pick%==1 set mode=reserve
-if %pick%==2 set mode=no-reload
-if %pick%==3 set mode=none
-
-set grenades=
-choice /c yn /m "Also unlimited grenades"
-if %errorlevel%==1 set grenades=--grenades
-
-python build_mod.py --install %mode% %grenades%
 echo.
 pause

@@ -1,29 +1,45 @@
-# Unlimited Ammo — Warhammer 40,000: Space Marine 2
+# Space Marine Power Tools — Warhammer 40,000: Space Marine 2
 
-Unlimited reserve ammo, a no-reload mode, and unlimited grenades for Space Marine 2 (PvE only).
+A set of options for Space Marine 2 that the installer lets you mix: infinite ammo, unlimited grenades, perfect accuracy, invulnerability, bonus damage, and no knockback (PvE only). At least one option must be picked.
 
-**Players:** download the mod from [Nexus Mods](https://www.nexusmods.com/warhammer40000spacemarine2/mods/626). This repo is the source that builds it.
+**Players:** download the mod from [Nexus Mods](https://www.nexusmods.com/warhammer40000spacemarine2/mods/626). This repo is the source that builds it. The mod was called Unlimited Ammo before version 2.0.0.
 
 I hope it keeps working through future game updates. If an update breaks it, I will post a fixed version as soon as I can.
 
 ## What it changes
 
-The paks are built from the installed game's files.
+The paks are built from the installed game's files. Each option edits a fixed set of game files, and the options that share a file are built into the same pak. That way any mix of options installs together without one pak overriding another.
+
+| Pak | Options | Files |
+|---|---|---|
+| Combat | Infinite ammo, perfect accuracy, immovable | `firearm_library_pve.sso`, `firearm_modificators_library.sso`, and for immovable `damager_descriptions_library.sso` plus the enemy melee weapon files |
+| Abilities | Unlimited grenades | `ability_library.sso` |
+| Difficulty | Invulnerable, bonus damage | `difficulty_presets_library.sso` |
+
+A file an option leaves unchanged is not written into the pak.
 
 | Option | What it changes |
 |---|---|
-| Unlimited Reserve | Sets `isInfiniteAmmo = True` on every `ClipSettings` block in `firearm_library_pve.sso` and `firearm_modificators_library.sso` |
-| No Reload | Same, plus `isInfiniteClip = True` |
+| Infinite ammo, unlimited reserve | Sets `isInfiniteAmmo = True` on every `ClipSettings` block |
+| Infinite ammo, no reload | Same, plus `isInfiniteClip = True` |
 | Both ammo modes | Also zero heat per shot and continuous heating, clear the overheat shooting locks, and give the underbarrel grenade launcher a 999 reserve (stock is 0) |
-| Unlimited Grenades | Adds an `EnergyTimerRegen` (recoverSpeed 200) to frag, krak, and shock grenades in `ability_library.sso` |
+| Unlimited grenades | Adds an `EnergyTimerRegen` (recoverSpeed 200) to frag, krak, and shock grenades |
+| Perfect accuracy | Scales `minBulletSpread`, `maxBulletSpread`, `minSpreadAngle`, and `maxSpreadAngle` on player weapons to 50% or 0%. Enemy weapons are left alone |
+| Invulnerable | Adds a −100% `*_SENSITIVITY` modifier for every damage source to the player in each PvE difficulty |
+| Bonus damage | Adds a firearm and melee damage modifier to the player in each PvE difficulty (150%, 200%, or 300%) |
+| Immovable | Zeroes impulse and heavy-hit stagger on enemy damagers, enemy shots, and enemy melee weapons, and turns off `canDamageSelf` on PvE damagers |
 
 The grenade charges stay a small finite pool on purpose. Grenade pickups spawn one model per charge, so the game's infinite ability resource (2^31-1 charges) crashes on load.
 
-PvP data (`*_pvp.sso`) is never touched.
+PvP data (`*_pvp.sso`, the PvP damager group, and the custom difficulty presets) is never touched.
+
+## The installer
+
+`release.py` builds one pak for every combination of options (25 in all) and writes a FOMOD installer. The first screen is a pick-at-least-one list of tools. Tools with levels get a follow-up screen that only appears when the tool was picked. Every combination installs to the same file name (`SMPT_Combat.pak`, `SMPT_Abilities.pak`, or `SMPT_Difficulty.pak`), and the pattern matching the most flags has the highest priority. The loose paks are also in the zip under `Manual install` for anyone not using a mod manager.
 
 ## Astartes Overhaul compatibility
 
-With `--install`, the script looks for an enabled `wa_astartes*.pak` in the game's mods folder. If it finds one, it patches Overhaul's copies of the files instead of the base game's, so both mods' changes are kept. Overhaul's files are never redistributed. Each player builds from their own copy.
+With `--install`, `smpt.py` looks for an enabled `wa_astartes*.pak` in the game's mods folder. If it finds one, it patches Overhaul's copies of the files instead of the base game's, so both mods' changes are kept. Overhaul's files are never redistributed. Each player builds from their own copy.
 
 Earlier entries in `pak_config.yaml` take priority over later ones. The script therefore lists its paks directly above Overhaul. Pass `--vanilla` to skip detection.
 
@@ -35,12 +51,12 @@ Earlier entries in `pak_config.yaml` take priority over later ones. The script t
 ## Usage
 
 ```
-python build_mod.py                              # build all paks into dist/
-python build_mod.py --install reserve --grenades # build and install into the game
-python build_mod.py --install no-reload          # bottomless magazines
-python build_mod.py --uninstall                  # remove everything this mod installed
-python test_build.py                             # check the grenade patch against your game data
-python release.py                                # build the Nexus zips and page text into dist/
+python smpt.py                                       # guided install: asks which options you want
+python smpt.py --install --ammo no-reload --spread 0 # skip the questions
+python smpt.py --install --damage 250 --invulnerable # any percent works on the command line
+python smpt.py --uninstall                           # remove everything this mod installed
+python test_build.py                                 # check the patches against your game data
+python release.py                                    # build the Nexus zips and page text into dist/
 ```
 
 ## Releasing after a game patch
@@ -48,12 +64,13 @@ python release.py                                # build the Nexus zips and page
 1. `python test_build.py`
 2. Bump `VERSION` (and `GAME_VERSION` after a game patch) in `release.py`, and add a changelog entry at the bottom of `release/nexus_description.txt`
 3. `python release.py`
-4. Upload `dist/UnlimitedAmmo-<version>.zip` (main) and `dist/UnlimitedAmmo-Patcher-<version>.zip` (optional) to Nexus, and paste `dist/nexus_description.txt` into the mod page.
+4. Upload `dist/SMPT-<version>.zip` (main) and `dist/SMPT-Patcher-<version>.zip` (optional) to Nexus, and paste `dist/nexus_description.txt` into the mod page.
 
 ## Layout
 
-- `build_mod.py`: patches game data and builds or installs the paks. It also ships to players as the Patcher.
+- `smpt.py`: the options, the guided install, and the paks they build. It also ships to players as the Patcher.
+- `build_mod.py`: the ammo and grenade patches that `smpt.py` builds on, pak writing, and pak_config.yaml handling. Its own command line is the original Unlimited Ammo installer.
 - `release.py`: packages the FOMOD installer zip, the Patcher zip, and the Nexus description.
 - `release/`: templates for the README, the Nexus page, and `Run_Patcher.bat`.
-- `test_build.py`: sanity checks for the grenade patch.
+- `test_build.py`: sanity checks for every patch, the installer XML, and the guided install.
 - `tools/`: helpers for listing, searching, and extracting files in game `.pak` archives.
