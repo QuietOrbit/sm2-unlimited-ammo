@@ -43,6 +43,13 @@ AMMO_FILES = [
 ABILITY_FILE = "ssl/abilities/ability_library.sso"
 GRENADES = ["equipment_frag_grenade", "equipment_krak_grenade", "equipment_shock_grenade"]
 
+PLAYER_WEAPON_NAME = re.compile(r"^   (?:arifle|brifle|smg|pwpn|shotgun|hgun|hwpn|aux|siege|lastfusil)_\w+   =   \{$")
+CRLF = chr(13) + chr(10)
+WEAPON_START = re.compile(r"^   \w+   =   \{$")
+AMMO_POOL = re.compile(r"^            (?P<name>ammo_\w+)   =   \{$")
+POOL_MAX = re.compile(r"^               maxAmount   =   (?P<value>\d+)$")
+CLIP_AMMO_TYPE = re.compile(r'^            ammoType   =   "(?P<name>\w+)"$')
+FLAG_CLIP_FALSE = re.compile(r"^[ \t]*isInfiniteClip   =   False$")
 CLIP_TYPE = re.compile(r'^(?P<indent>[ \t]*)__type   =   "ClipSettings"\s*$')
 FLAG = re.compile(r'^[ \t]*(isInfiniteAmmo|isInfiniteClip)   =   ')
 HEAT_VALUE = re.compile(r"^([ \t]*value   =   )\S+$")
@@ -139,8 +146,44 @@ def patch_launcher_ammo(text: str) -> tuple[str, int]:
     return "\r\n".join(out), patched
 
 
-def patch_grenades(text: str) -> str:
-    """Give each grenade a fast timer refill on top of its normal charges.
+def patch_unreloadable_clips(text: str) -> tuple[str, int]:
+    """Make the clips of weapons that have no reserve and no reload bottomless. Returns (text, clips patched).
+
+    Heavy weapons, the plasma pistol and the plasma exterminator keep only a clip: their ammo
+    type has a reserve of 0 and they are refilled from pickups, so they never reload. Infinite
+    reserve gives them nothing, and they run dry. The grenade launcher is left to
+    patch_launcher_ammo, which gives it a real reserve.
+    """
+    lines = text.split(CRLF)
+    tops = [i for i, line in enumerate(lines) if WEAPON_START.match(line)] + [len(lines)]
+    patched = 0
+    for first, last in zip(tops, tops[1:]):
+        if not PLAYER_WEAPON_NAME.match(lines[first]):
+            continue
+        empty_reserve: set[str] = set()
+        pool = None
+        for line in lines[first:last]:
+            m = AMMO_POOL.match(line)
+            if m:
+                pool = m.group("name")
+            m = POOL_MAX.match(line)
+            if m and pool and int(m.group("value")) == 0:
+                empty_reserve.add(pool)
+        empty_reserve.discard("ammo_grenade")
+        for i in range(first, last):
+            m = CLIP_AMMO_TYPE.match(lines[i])
+            if not (m and m.group("name") in empty_reserve):
+                continue
+            end = next(j for j in range(i, last) if lines[j].strip() == '__type   =   "ClipSettings"')
+            for j in range(i, end):
+                if FLAG_CLIP_FALSE.match(lines[j]):
+                    lines[j] = lines[j].replace("False", "True")
+                    patched += 1
+    return CRLF.join(lines), patched
+
+
+def patch_grenades(text: str, names: list[str] = GRENADES) -> str:
+    """Give each grenade (or any other charge item in `names`) a fast timer refill on top of its normal charges.
 
     Charges must stay a small finite pool: grenade pickups spawn one visual per
     charge, so the game's infinite ability resource (2^31-1 charges) crashes on load.
@@ -148,7 +191,7 @@ def patch_grenades(text: str) -> str:
     grenade about every half second - the same mechanism the jetpack uses.
     """
     lines = text.split("\r\n")
-    for name in GRENADES:
+    for name in names:
         try:
             start = lines.index(f"   {name}   =   {{")
             end = lines.index("   }", start)

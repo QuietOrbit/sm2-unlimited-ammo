@@ -17,15 +17,68 @@ import build_mod as b
 import release
 import smpt
 
+CRLF = chr(13) + chr(10)
 
-def grenade_blocks(text: str) -> dict[str, str]:
+
+def grenade_blocks(text: str, names: list[str] = b.GRENADES) -> dict[str, str]:
     lines = text.split("\r\n")
     blocks = {}
-    for name in b.GRENADES:
+    for name in names:
         start = lines.index(f"   {name}   =   {{")
         end = lines.index("   }", start)
         blocks[name] = "\r\n".join(lines[start:end + 1])
     return blocks
+
+
+def check_consumables(original: str) -> list[str]:
+    """Consumables only gain a timer refill: charges, controllers and everything else stay stock."""
+    failures = []
+    patched = b.patch_grenades(original, smpt.CONSUMABLES)
+    before, after = grenade_blocks(original, smpt.CONSUMABLES), grenade_blocks(patched, smpt.CONSUMABLES)
+    for name in smpt.CONSUMABLES:
+        if '"EnergyTimerRegen"' not in after[name]:
+            failures.append(f"{name}: no timer refill")
+        removed = [l for l in before[name].split(CRLF) if l not in after[name].split(CRLF)]
+        if removed:
+            failures.append(f"{name}: lines were removed {removed[:2]}")
+        if after[name].count("{") != after[name].count("}"):
+            failures.append(f"{name}: unbalanced braces")
+    outside_orig, outside_new = original, patched
+    for name in smpt.CONSUMABLES:
+        outside_orig = outside_orig.replace(before[name], "")
+        outside_new = outside_new.replace(after[name], "")
+    if outside_orig != outside_new:
+        failures.append("lines outside the consumable blocks changed")
+    return failures
+
+
+def check_unreloadable_clips(game: Path) -> list[str]:
+    """Reserve mode gives clip-only weapons (heavy weapons) a bottomless clip, and touches nothing else."""
+    failures = []
+    source = game / "client_pc" / "root" / "paks" / "client" / "default" / "default_other.pak"
+    with zipfile.ZipFile(source) as z:
+        text = z.read(b.AMMO_FILES[0]).decode("utf-8").replace(CRLF, "\n").replace("\n", CRLF)
+    reserve, _ = b.patch_clip_settings(text, False)
+    fixed, count = b.patch_unreloadable_clips(reserve)
+    if count == 0:
+        failures.append("unreloadable clips: nothing patched")
+    weapon = None
+    changed = set()
+    for before, after in zip(reserve.split(CRLF), fixed.split(CRLF)):
+        m = re.match(r"^   (\w+)   =   \{$", before)
+        if m:
+            weapon = m.group(1)
+        if before != after:
+            changed.add(weapon)
+            if (before.strip(), after.strip()) != ("isInfiniteClip   =   False", "isInfiniteClip   =   True"):
+                failures.append(f"unreloadable clips: unexpected edit in {weapon}: {before.strip()} -> {after.strip()}")
+    if "hwpn_support_heavy_bolter" not in changed:
+        failures.append("unreloadable clips: the heavy bolter is still reload-only")
+    if "aux_grenade_launcher" in changed or any(not b.PLAYER_WEAPON_NAME.match(f"   {w}   =   {{") for w in changed):
+        failures.append(f"unreloadable clips: touched weapons it should leave alone {sorted(changed)}")
+    if b.patch_unreloadable_clips(fixed)[0] != fixed:
+        failures.append("unreloadable clips: not idempotent")
+    return failures
 
 
 def check_load_order() -> list[str]:
@@ -74,6 +127,18 @@ def check_weapon_patches(game: Path) -> list[str]:
     return failures
 
 
+def smpt_blocks(text: str) -> dict[str, list[str]]:
+    """Each top-level block's lines, keyed by name, for the player abilities only."""
+    blocks, name = {}, None
+    for line in text.split(CRLF):
+        top = smpt.TOP_LEVEL.match(line)
+        if top:
+            name = top.group("name") if smpt.PLAYER_ABILITY.match(top.group("name")) else None
+        if name:
+            blocks.setdefault(name, []).append(line)
+    return blocks
+
+
 def changed_blocks(original: str, patched: str) -> set[str]:
     """Top-level names of the blocks whose lines differ. Needs the patch to keep line counts."""
     before, after = original.split("\r\n"), patched.split("\r\n")
@@ -111,16 +176,33 @@ def check_smpt(game: Path) -> list[str]:
         if half in (text, zeroed):
             failures.append(f"{name}: --spread 50 should sit between normal and zero")
 
-    patched, _ = smpt.patch_abilities(abilities)
-    touched = changed_blocks(abilities, patched)
-    if not touched or not all(t.startswith("ability_") for t in touched):
-        failures.append(f"abilities: unexpected blocks changed: {sorted(touched)}")
-    # Abilities that drain energy while active can only end by running dry, so they stay stock.
-    drained = {"ability_camouflage", "ability_barrier", "ability_rage", "ability_siege_barrier"}
-    if touched & drained:
-        failures.append(f"abilities: changed abilities that must be able to drain: {sorted(touched & drained)}")
-    if not {"ability_jetpack_pve", "ability_shoulder_gun_bolter"} <= touched:
-        failures.append("abilities: stopped patching the abilities that don't drain")
+    # Faster recharge only changes recoverSpeed. Drain rates stay stock. Recharge does not run while an
+    # ability is active (tested in game with barrier), so draining abilities need no cap.
+    speed = lambda text: {(block, n): float(m.group("value"))
+                          for block, lines in smpt_blocks(text).items()
+                          for n, line in enumerate(lines) if (m := smpt.ABILITY_SPEED.match(line))}
+    jetpack = lambda text: next(v for (blk, _), v in speed(text).items() if blk == "ability_jetpack_pve")
+    stock = speed(abilities)
+    for level in smpt.RECHARGE_LEVELS:
+        patched, _ = smpt.patch_recharge(abilities, level)
+        touched = changed_blocks(abilities, patched)
+        if not touched or not all(t.startswith("ability_") for t in touched):
+            failures.append(f"recharge {level}: unexpected blocks changed: {sorted(touched)}")
+        if re.findall(r"energyDrainRate   =   [\d.]+", patched) != re.findall(r"energyDrainRate   =   [\d.]+", abilities):
+            failures.append(f"recharge {level}: drain rates changed")
+        for (block, n), new in speed(patched).items():
+            old = stock[(block, n)]
+            if new < old:
+                failures.append(f"recharge {level}: {block} got slower")
+        if level == "fast":
+            if "ability_barrier" in touched and speed(patched)[next(k for k in speed(patched) if k[0] == "ability_barrier")] != smpt.RECHARGE_FAST_SPEED:
+                failures.append("recharge fast: barrier is not near-instant")
+            if jetpack(patched) < smpt.RECHARGE_FAST_SPEED:
+                failures.append("recharge fast: the jetpack is not near-instant")
+        elif jetpack(patched) != jetpack(abilities) * smpt.RECHARGE_MULTIPLIERS[level]:
+            failures.append(f"recharge {level}: jetpack not scaled")
+        if not {"ability_jetpack_pve", "ability_shoulder_gun_bolter"} <= touched:
+            failures.append(f"recharge {level}: skipped abilities that don't drain")
 
     patched, _ = smpt.patch_knockback(damagers)
     if patched == damagers:
@@ -200,25 +282,126 @@ def check_smpt(game: Path) -> list[str]:
     return failures
 
 
+def deleted_blocks(original: str, patched: str) -> list[list[str]]:
+    """The runs of lines that were deleted, or ['<changed>'] for anything that wasn't a plain deletion."""
+    import difflib
+    a, c = original.split("\r\n"), patched.split("\r\n")
+    out = []
+    for tag, i1, i2, _, _ in difflib.SequenceMatcher(None, a, c, autojunk=False).get_opcodes():
+        if tag == "delete":
+            out.append(a[i1:i2])
+        elif tag != "equal":
+            out.append(["<changed>"])
+    return out
+
+
+def check_lock_removal(sources: dict[str, str]) -> list[str]:
+    """Removing locks takes out lock blocks and nothing else, even when a closing brace has trailing spaces."""
+    failures = []
+    sample = "\r\n".join(["a   =   {", "   hordemodeRewardLock   =   {", "      x   =   1", "   }   ", "   keep   =   2", "}"])
+    out, removed = smpt.remove_blocks(sample, {"hordemodeRewardLock"})
+    if out.split("\r\n") != ["a   =   {", "   keep   =   2", "}"] or removed != {"hordemodeRewardLock": 1}:
+        failures.append(f"remove_blocks: trailing spaces on a closing brace broke it: {out!r}")
+    try:
+        smpt.remove_blocks("   hordemodeRewardLock   =   {\r\n      x   =   1", {"hordemodeRewardLock"})
+        failures.append("remove_blocks: an unterminated block was accepted")
+    except b.FormatChanged:
+        pass
+    for label, (text, patch) in sources.items():
+        patched, _ = patch(text)
+        lock = re.compile(r"^\s*\w*Lock   =   \{$")
+        for run in deleted_blocks(text, patched):
+            # Alignment can shift a closing brace across a run, so judge the run by its size and content.
+            if run == ["<changed>"] or len(run) > 8 or not any(lock.match(l.rstrip()) or "LockReason" in l for l in run):
+                failures.append(f"{label}: removed lines that aren't a lock block: {run[:3]}")
+                break
+    return failures
+
+
+def check_free_heroics(shop: str) -> list[str]:
+    """Weapon versions in the honor shop cost nothing; armor and everything else keeps its price."""
+    failures = []
+    patched, n = smpt.patch_free_heroics(shop)
+    old, new = shop.split("\r\n"), patched.split("\r\n")
+    if len(old) != len(new):
+        return ["free heroics: the line count changed"]
+    changed = 0
+    for a, c in zip(old, new):
+        if a != c:
+            changed += 1
+            if not smpt.HONOR_ITEM_COST.match(a) or c.strip() != "cost   =   0":
+                failures.append(f"free heroics: changed something other than a cost: {a.strip()!r}")
+    if changed != n:
+        failures.append(f"free heroics: reported {n} prices but changed {changed}")
+    # Read each item's price and reward back out of the patched file.
+    items, current = {}, None
+    for line in new:
+        if line.startswith("orderedItemsByCategory"):
+            break
+        top = smpt.TOP_LEVEL.match(line)
+        if top:
+            current = items[top.group("name")] = {"cost": None, "weapon": False}
+        elif current is not None:
+            if smpt.WEAPON_VERSION_REWARD.match(line):
+                current["weapon"] = True
+            cost = re.match(r"^      cost   =   ([\d.]+)$", line)
+            if cost:
+                current["cost"] = float(cost.group(1))
+    weapons = [name for name, item in items.items() if item["weapon"]]
+    if not weapons:
+        failures.append("free heroics: no weapon version items found")
+    if any(items[name]["cost"] != 0 for name in weapons):
+        failures.append("free heroics: a weapon version still has a price")
+    if not any(item["cost"] for item in items.values() if not item["weapon"]):
+        failures.append("free heroics: armor and other prices were zeroed too")
+    return failures
+
+
+def check_perk_unlock(perks: str) -> list[str]:
+    """Every perk gets a zero cost and the exclusive-pair lists go; nothing else changes."""
+    failures = []
+    patched, n = smpt.patch_unlock_perks(perks)
+    if n != perks.count("perkUid") or patched.count("cost   =   0") != n:
+        failures.append(f"unlock perks: {n} changed but the file has {perks.count('perkUid')} perks")
+    if "blockedByPerks" in patched:
+        failures.append("unlock perks: exclusive-pair lists left in place")
+    if patched.count("unlocksPerks") != perks.count("unlocksPerks"):
+        failures.append("unlock perks: prerequisite chains changed")
+    old, new = perks.split("\r\n"), patched.split("\r\n")
+    old_lines, new_lines = set(old), set(new)
+    if {l.strip() for l in new if l not in old_lines} != {"cost   =   0"}:
+        failures.append("unlock perks: added something other than cost lines")
+    dropped = [l.strip() for l in old if l not in new_lines]
+    if any(l != "blockedByPerks   =   [" and not l.startswith('"') for l in dropped):
+        failures.append("unlock perks: removed lines outside the blockedByPerks lists")
+    if patched.count("{") != patched.count("}") or patched.count("[") != patched.count("]"):
+        failures.append("unlock perks: unbalanced brackets")
+    return failures
+
+
 def check_unlocks(game: Path) -> list[str]:
     """The unlock options clear what they should and leave paid-content locks and the rest alone."""
     failures = []
     source = game / "client_pc" / "root" / "paks" / "client" / "default" / "default_other.pak"
     with zipfile.ZipFile(source) as z:
         mastery, looks = z.read(smpt.MASTERY_FILE).decode("utf-8"), z.read(smpt.APPEARANCE_FILE).decode("utf-8")
+        shop, perks = z.read(smpt.HONOR_SHOP_FILE).decode("utf-8"), z.read(smpt.PERKS_FILE).decode("utf-8")
 
     patched, n = smpt.patch_unlock_weapons(mastery)
     if re.search(r"(requiredExperience|requiredBlueprintData|moneyCost|blueprintDataToMaster)   =   [1-9.]", patched):
         failures.append("unlock weapons: a requirement or cost is still above zero")
-    if "honorShopLock" in patched:
-        failures.append("unlock weapons: honor shop locks left in place")
+    # A heroic version equips only after it is bought, so the lock that explains that must stay.
+    if not mastery.count("honorShopLock") or patched.count("honorShopLock") != mastery.count("honorShopLock"):
+        failures.append("unlock weapons: honor shop locks must stay in place")
     kept = lambda text: [l for l in text.split("\r\n") if not re.search(
-        r"requiredExperience|requiredBlueprintData|moneyCost|blueprintDataToMaster|honorShopLock|requiredItemUid|HonorShopLockReason", l)
-        and l.strip() != "}"]
+        r"requiredExperience|requiredBlueprintData|moneyCost|blueprintDataToMaster", l)]
     if kept(patched) != kept(mastery):
-        failures.append("unlock weapons: changed lines outside the requirements and locks")
+        failures.append("unlock weapons: changed lines outside the requirements")
     if patched.count("{") != patched.count("}") or patched.count("[") != patched.count("]"):
         failures.append("unlock weapons: unbalanced brackets")
+
+    failures += check_free_heroics(shop)
+    failures += check_perk_unlock(perks)
 
     patched, n = smpt.patch_unlock_skins(looks)
     for lock in smpt.EARNED_SKIN_LOCKS:
@@ -238,7 +421,7 @@ def check_guided() -> list[str]:
     real_input = builtins.input
     try:
         # Everything off, then (second round) ammo=bottomless, grenades=y, rest left blank.
-        answers = iter([""] * 8 + ["b", "y"] + [""] * 6)
+        answers = iter([""] * 11 + ["b", "y"] + [""] * 9)
         builtins.input = lambda *_: next(answers)
         with contextlib.redirect_stdout(io.StringIO()):
             opts = smpt.guided()
@@ -288,18 +471,65 @@ def check_installer() -> list[str]:
     return failures
 
 
+def check_overhaul_installer() -> list[str]:
+    """With Overhaul support in the installer, ticking it picks the Overhaul pak and nothing else does."""
+    failures = []
+    combos = release.combinations()
+    plain = {(family, tuple(flags)): f"{family}_{i}.pak" for i, (family, flags, _) in enumerate(combos)}
+    over = {key: f"over_{pak}" for key, pak in plain.items()}
+    root = ET.fromstring(release.module_config(plain, over))
+
+    group = root.find("installSteps/installStep/optionalFileGroups")
+    groups = {g.get("name"): g.get("type") for g in group.findall("group")}
+    if groups != {"Tools (pick at least one)": "SelectAtLeastOne", "Compatibility": "SelectAny"}:
+        failures.append(f"overhaul installer: unexpected groups {groups}")
+    if "overhaul" in {f.get("name") for f in ET.fromstring(release.module_config(plain)).iter("flag")}:
+        failures.append("overhaul installer: the normal installer offers Overhaul support")
+
+    patterns = []
+    for p in root.findall("conditionalFileInstalls/patterns/pattern"):
+        f = p.find("files/file")
+        patterns.append(({(d.get("flag"), d.get("value")) for d in p.iter("flagDependency")},
+                         f.get("destination"), int(f.get("priority")), f.get("source")))
+    if len(patterns) != 2 * len(combos):
+        failures.append(f"overhaul installer: {len(patterns)} patterns for {len(combos)} combinations")
+    for (family, flags), pak in plain.items():
+        for overhaul in (False, True):
+            picked = set(flags) | ({("overhaul", "on")} if overhaul else set())
+            winners = {}
+            for deps, destination, priority, source in patterns:
+                if deps <= picked and priority > winners.get(destination, (-1, ""))[0]:
+                    winners[destination] = (priority, source)
+            want = release.pak_path(family, over[(family, flags)] if overhaul else pak,
+                                    release.OVERHAUL_DIR if overhaul else release.MANUAL)
+            if winners.get(f"SMPT_{family}.pak", (0, None))[1] != want or len(winners) != 1:
+                failures.append(f"overhaul installer: {family} {sorted(flags)} overhaul={overhaul} resolves to {winners}")
+    template = (release.TEMPLATES / "README.txt").read_text(encoding="utf-8")
+    plain = release.fill(template)
+    installer = release.fill(template, release.OVERHAUL_INSTALLER)
+    patcher = release.fill(template, release.OVERHAUL_NONE)
+    if "LOAD ORDER" in plain or "LOAD ORDER" not in installer or "LOAD ORDER" in patcher:
+        failures.append("overhaul installer: README load order text is in the wrong zip")
+    if "Overhaul support" not in installer or "verhaul support" in plain or "verhaul support" in patcher or "conflict" not in plain or "conflict" not in patcher:
+        failures.append("overhaul installer: README Overhaul section is wrong for one of the zips")
+    for text in (plain, installer, patcher, release.fill((release.TEMPLATES / "nexus_description.txt").read_text(encoding="utf-8"))):
+        if re.search(r"\{(overhaul|version|game_version|author_line)", text):
+            failures.append("overhaul installer: a README or description placeholder was left unfilled")
+    return failures
+
+
 def check_builds(game: Path) -> list[str]:
     """Built paks only hold files their options edited, one family per pak."""
     failures = []
     source = game / "client_pc" / "root" / "paks" / "client" / "default" / "default_other.pak"
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp)
-        everything = smpt.options(ammo="no-reload", grenades=True, spread=0,
+        everything = smpt.options(ammo="no-reload", grenades=True, consumables=True, spread=0,
                                   invulnerable=True, damage=200, no_knockback=True,
-                                  unlock_weapons=True, unlock_skins=True)
+                                  unlock_weapons=True, unlock_skins=True, unlock_perks=True)
         paks, _ = smpt.build(source, None, everything, out)
         if paks != ["SMPT_Combat.pak", "SMPT_Abilities.pak", "SMPT_Difficulty.pak",
-                    "SMPT_WeaponUnlock.pak", "SMPT_SkinUnlock.pak"]:
+                    "SMPT_WeaponUnlock.pak", "SMPT_SkinUnlock.pak", "SMPT_PerkUnlock.pak"]:
             failures.append(f"build: unexpected paks {paks}")
         owned = {}
         for pak in paks:
@@ -309,7 +539,9 @@ def check_builds(game: Path) -> list[str]:
         shared = {n: p for n, p in owned.items() if len(p) > 1}
         if shared:
             failures.append(f"build: files in more than one pak: {shared}")
-        for pak, expected in (("SMPT_Abilities.pak", {b.ABILITY_FILE}), ("SMPT_Difficulty.pak", {smpt.DIFFICULTY_FILE})):
+        for pak, expected in (("SMPT_Abilities.pak", {b.ABILITY_FILE}), ("SMPT_Difficulty.pak", {smpt.DIFFICULTY_FILE}),
+                              ("SMPT_WeaponUnlock.pak", {smpt.MASTERY_FILE, smpt.HONOR_SHOP_FILE}),
+                              ("SMPT_PerkUnlock.pak", {smpt.PERKS_FILE})):
             names = {n for n in zipfile.ZipFile(out / pak).namelist() if n.endswith(".sso")}
             if names != expected:
                 failures.append(f"build: {pak} holds {sorted(names)}")
@@ -359,12 +591,22 @@ def main() -> int:
     if strip(outside_orig) != strip(outside_new):
         failures.append("lines outside the grenade blocks changed")
 
+    failures += check_consumables(original)
+    failures += check_unreloadable_clips(game)
     failures += check_load_order()
     failures += check_weapon_patches(game)
     failures += check_smpt(game)
     failures += check_unlocks(game)
+    with zipfile.ZipFile(source) as z:
+        sources = {"vanilla skins": (z.read(smpt.APPEARANCE_FILE).decode("utf-8"), smpt.patch_unlock_skins)}
+    overhaul = b.find_overhaul(game / "client_pc" / "root" / "mods")
+    if overhaul:
+        with zipfile.ZipFile(overhaul) as z:
+            sources.update({"overhaul skins": (z.read(smpt.APPEARANCE_FILE).decode("utf-8"), smpt.patch_unlock_skins)})
+    failures += check_lock_removal(sources)
     failures += check_guided()
     failures += check_installer()
+    failures += check_overhaul_installer()
     failures += check_builds(game)
 
     for f in failures:

@@ -8,9 +8,16 @@ you want, and you must pick at least one. Mix them however you like.
 
   Infinite ammo             Reserve ammo never runs out (you still reload), or
                             magazines never empty (no reload). Both modes also
-                            stop weapons overheating.
+                            stop weapons overheating. Heavy weapons have no
+                            reload, so their magazines never empty either way.
   Unlimited grenades        Frag, krak and shock grenades refill about half a
                             second after each throw.
+  Unlimited consumables     Healing injectors, combat stimulants, steroids,
+                            prometium cans, melta charges and buff crates refill
+                            about half a second after each use.
+  Faster ability recharge   Class abilities (jetpack, grappling hook, auspex scan,
+                            shoulder guns) recharge 2x, 5x, or in about 3 seconds.
+                            Drain rates are untouched. Also applies in PvP.
   Perfect accuracy          Your weapons' bullet spread is cut to half, or removed.
   Invulnerable              You take no damage from enemies, explosions or teammates.
   Bonus damage              Your firearm and melee damage is 150%, 200% or 300% of normal.
@@ -20,13 +27,16 @@ you want, and you must pick at least one. Mix them however you like.
                             Every weapon version unlocks without spending experience,
                             money or blueprint data. You may need to unlock a weapon's
                             first section yourself before its other versions open.
-                            Heroic versions are untested.
+                            Heroic versions keep their lock and cost no honor.
   Unlock weapon skins       Skins earned from the honor shop, horde mode, missions and
                             the research center unlock. DLC and Twitch skins stay locked.
+  Unlock weapon perks       Every weapon perk is free, and both perks in an exclusive
+                            pair can be taken.
 
 Everything applies to Campaign and Operations/Siege. PvP (Eternal War) is NOT
-affected, except that weapon versions also unlock in PvP, because the game keeps
-weapon progression for both modes in one file. Enemy weapons are never changed, so enemies keep their own accuracy.
+affected, except that weapon versions and perks also unlock in PvP and faster ability
+recharge also applies there, because the game keeps weapon progression, perks and
+abilities for both modes in one file. Enemy weapons are never changed, so enemies keep their own accuracy.
 
 
 INSTALL - VORTEX / MOD ORGANIZER 2
@@ -38,14 +48,15 @@ To change your choices later, reinstall the mod.
 
 INSTALL - MANUAL
 ----------------
-The "Manual install" folder holds one pak for every combination, in five
+The "Manual install" folder holds one pak for every combination, in six
 folders. Each folder covers a separate set of game files.
 
   Combat        infinite ammo, perfect accuracy, immovable
-  Abilities     unlimited grenades
+  Abilities     unlimited grenades, unlimited consumables, faster ability recharge
   Difficulty    invulnerable, bonus damage
   WeaponUnlock  unlock all weapon versions
   SkinUnlock    unlock weapon skins
+  PerkUnlock    unlock weapon perks
 
 1. Open: <game folder>\client_pc\root\mods
    (create the "mods" folder if it doesn't exist)
@@ -79,9 +90,6 @@ pak_config.yaml, if they are still there after updating.
 AFTER A GAME UPDATE
 -------------------
 If the game crashes after a patch, remove this mod and wait for an update.
-Or use the optional "Patcher" download. It rebuilds the mod from your own
-installed game files in a few seconds and asks the same questions as the
-installer (requires Python 3.10+). Double-click Run_Patcher.bat.
 
 
 CONFLICTS
@@ -96,7 +104,9 @@ will conflict. The mod listed HIGHER in pak_config.yaml wins.
   Abilities    ssl/abilities/ability_library.sso
   Difficulty   ssl/game_mode/difficulty_system/difficulty_presets_library.sso
   WeaponUnlock ssl/main/user/progression/weapons_mastery/weapon_mastery_progression_library.sso
+               ssl/main/user/honor_shop/honor_shop_library.sso (heroic prices)
   SkinUnlock   ssl/main/user/progression/weapons_mastery/appearance/weapon_appearance_library_pve.sso
+  PerkUnlock   ssl/main/user/progression/weapons_mastery/perks/weapon_perks_progression_library.sso
 
 Known conflicts: Primarch - Power Fantasy and other infinite-ammo mods.
 Turn off any other infinite-ammo mod before using this one.
@@ -104,11 +114,19 @@ Turn off any other infinite-ammo mod before using this one.
 
 ASTARTES OVERHAUL
 -----------------
-Astartes Overhaul replaces some of the same files, so the two mods conflict.
-There is no compatible version at the moment.
+{overhaul_section}
 
 
 CO-OP
 -----
 Works best solo or when you are the host. Please don't use it in public
 lobbies with strangers.
+
+
+REPORTING BUGS
+--------------
+If something goes wrong, please say which options you had selected in the
+installer, including the levels for infinite ammo, ability recharge, perfect
+accuracy and bonus damage. Also say which weapon or ability you were using.
+There are too many combinations to test every one, so knowing yours helps
+narrow the problem down.

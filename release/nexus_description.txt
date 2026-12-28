@@ -4,27 +4,31 @@
 
 Space Marine Power Tools is a set of options for Space Marine 2 that you choose when you install it. Remove the behavior you dislike, such as overheating or being knocked around, or stack the options to make your marine much stronger. The installer requires at least one option, and everything else stays at the game's defaults.
 
-This mod was called Unlimited Ammo before version 2.0.0. Infinite ammo and unlimited grenades are still here, now alongside six more options. If an update breaks the mod, I will post a fixed version here as soon as I can.
+This mod was called Unlimited Ammo before version 2.0.0. Infinite ammo and unlimited grenades are still here, now alongside nine more options. If an update breaks the mod, I will post a fixed version here as soon as I can.
 
 [size=4][b]Options[/b][/size]
 [list]
-[*][b]Infinite ammo.[/b] Choose unlimited reserve, where reserve ammo never runs out and you still reload, or no reload, where magazines never empty. Both choices also stop weapons from overheating.
+[*][b]Infinite ammo.[/b] Choose unlimited reserve, where reserve ammo never runs out and you still reload, or no reload, where magazines never empty. Both choices also stop weapons from overheating. Heavy weapons and the plasma pistol have no reload, so with unlimited reserve their magazines never empty.
 [*][b]Unlimited grenades.[/b] Frag, krak, and shock grenades refill about half a second after each throw.
+[*][b]Unlimited consumables.[/b] Healing injectors, combat stimulants, steroids, prometium cans, melta charges, and buff crates refill about half a second after each use.
+[*][b]Faster ability recharge.[/b] Class abilities such as the jetpack, grappling hook, auspex scan, barrier, and shoulder guns recharge twice as fast, five times as fast, or in about 3 seconds. How long abilities last is not changed. This option also applies in PvP, because the game keeps abilities for both modes in one file.
 [*][b]Perfect accuracy.[/b] Your weapons' bullet spread is cut to half or removed. Enemy weapons are not changed.
 [*][b]Invulnerable.[/b] You take no damage from enemies, explosions, or teammates.
 [*][b]Bonus damage.[/b] Your firearm and melee damage becomes 150%, 200%, or 300% of normal.
 [*][b]Immovable.[/b] Enemy attacks no longer push or stagger you, and your own grenades and explosions stop pushing and hurting you.
-[*][b]Unlock all weapon versions.[/b] Every weapon version unlocks without spending experience, money, or blueprint data. You may need to unlock a weapon's first section yourself before its other versions open. Heroic versions are untested.
+[*][b]Unlock all weapon versions.[/b] Every weapon version unlocks without spending experience, money, or blueprint data. You may need to unlock a weapon's first section yourself before its other versions open. Heroic versions keep their lock and cost no honor.
 [*][b]Unlock weapon skins.[/b] Skins earned from the honor shop, horde mode, missions, and the research center unlock. Some unlock right away, and the main skins open once you have unlocked the weapon. Skins from DLC or Twitch drops stay locked.
+[*][b]Unlock weapon perks.[/b] Every weapon perk is free, and both perks in an exclusive pair can be taken.
 [/list]
-The options apply to Campaign and Operations. PvP is not affected, except that unlocking weapon versions also unlocks them in PvP. The game keeps weapon progression for both modes in one file.
+The options apply to Campaign and Operations. PvP is not affected, except that unlocking weapon versions and perks also unlocks them in PvP, and faster ability recharge also applies there. The game keeps weapon progression, perks, and abilities for both modes in one file.
 
 [size=4][b]Installation[/b][/size]
 With Vortex or Mod Organizer 2 (not tested):
 [list=1]
 [*]Install the main file.
 [*]Tick the tools you want on the first screen. At least one is required.
-[*]Choose a level on the screens that follow for infinite ammo, perfect accuracy, and bonus damage.
+[*]Choose a level on the screens that follow for infinite ammo, ability recharge, perfect accuracy, and bonus damage.
+[*]If you use Astartes Overhaul, tick Astartes Overhaul support under Compatibility, then set the load order described below.
 [/list]
 To change your choices later, reinstall the mod. Manual installation steps are in the README included in the download.
 
@@ -32,12 +36,23 @@ To change your choices later, reinstall the mod. Manual installation steps are i
 The old Unlimited Ammo paks replace the same game files as the new Combat and Abilities paks, so they cannot be installed together. If UnlimitedAmmo.pak, UnlimitedAmmo_NoReload.pak, or UnlimitedGrenades.pak is still in the mods folder after updating, delete it and its lines in pak_config.yaml.
 
 [size=4][b]After a game update[/b][/size]
-A game update can change the files this mod replaces. If the game crashes after an update, disable the mod until a new version is posted here. The optional Patcher file rebuilds the mod from the installed game files in a few seconds and asks the same questions as the installer. It requires Python 3.10 or newer.
+A game update can change the files this mod replaces. If the game crashes after an update, disable the mod until a new version is posted here.
 
 [size=4][b]Compatibility[/b][/size]
-This mod conflicts with any mod that replaces the same game files. When two mods replace the same file, the one listed higher in pak_config.yaml takes effect. Known conflicts are Astartes Overhaul, Primarch – Power Fantasy, and other infinite ammo mods.
+This mod conflicts with any mod that replaces the same game files. When two mods replace the same file, the one listed higher in pak_config.yaml takes effect. Known conflicts are Primarch – Power Fantasy and other infinite ammo mods.
 
-Each group of options installs as one pak, and a pak is only installed when one of its options is chosen. The files each pak replaces are listed below.
+[size=3][b]Astartes Overhaul support[/b][/size]
+Astartes Overhaul replaces every file this mod edits. The installer has an optional Compatibility group with Astartes Overhaul support. When it is ticked, each option installs as a version built on the files from Astartes Overhaul {overhaul_version}, so the changes from both mods are kept.
+
+The installer cannot set the load order, and the load order decides whether the options work. The Space Marine Power Tools paks must be listed above the Overhaul pak in pak_config.yaml, or none of the options will take effect. After installing:
+[list=1]
+[*]Open pak_config.yaml in the game's mods folder.
+[*]Move every entry that starts with SMPT_ above the entry for the Astartes Overhaul pak.
+[*]If your mod manager has its own load order screen and overwrites the file, set the order there instead.
+[/list]
+The bundled versions are built on Astartes Overhaul {overhaul_version} and do not suit any other version. If Overhaul updates, wait for a new version of this mod.
+
+Each group of options installs as one pak, and a pak is only installed when one of its options is chosen. The files each pak replaces are listed below. The Overhaul support versions replace the same files.
 [list]
 [*]Combat, for infinite ammo, perfect accuracy, and immovable:
 [list]
@@ -46,19 +61,15 @@ Each group of options installs as one pak, and a pak is only installed when one 
 [*]ssl/damage/damager/damager_descriptions_library.sso, only with immovable
 [*]The enemy melee weapon files in ssl/weapons/melee/weapon_descriptions/melee_weapon_descs, only with immovable
 [/list]
-[*]Abilities, for unlimited grenades: ssl/abilities/ability_library.sso
+[*]Abilities, for unlimited grenades, unlimited consumables, and faster ability recharge: ssl/abilities/ability_library.sso
 [*]Difficulty, for invulnerable and bonus damage: ssl/game_mode/difficulty_system/difficulty_presets_library.sso
-[*]WeaponUnlock, for unlock all weapon versions: ssl/main/user/progression/weapons_mastery/weapon_mastery_progression_library.sso
+[*]WeaponUnlock, for unlock all weapon versions: ssl/main/user/progression/weapons_mastery/weapon_mastery_progression_library.sso and ssl/main/user/honor_shop/honor_shop_library.sso
 [*]SkinUnlock, for unlock weapon skins: ssl/main/user/progression/weapons_mastery/appearance/weapon_appearance_library_pve.sso
+[*]PerkUnlock, for unlock weapon perks: ssl/main/user/progression/weapons_mastery/perks/weapon_perks_progression_library.sso
 [/list]
 
-[size=4][b]In development[/b][/size]
-I am working on these. They are not in the download yet.
-[list]
-[*]Both perks in a pair
-[*]Class mastery levels
-[*]Unlimited mastery points
-[/list]
+[size=4][b]Reporting bugs[/b][/size]
+If something goes wrong, please tell me which options you had selected in the installer, including the levels you chose for infinite ammo, ability recharge, perfect accuracy, and bonus damage. Also include which weapon or ability you were using and whether you were playing solo or in a group. There are too many combinations for me to test every one, so knowing yours helps me narrow the problem down.
 
 [size=4][b]Source code[/b][/size]
 The source code is public on GitHub under the MIT license.
@@ -68,12 +79,24 @@ The source code is public on GitHub under the MIT license.
 Claude Code was used in developing this mod.
 
 [size=4][b]Version history[/b][/size]
-[b]2.0.0[/b] (tested on patch {game_version})
+[b]3.0.0[/b] (tested on patch {game_version})
+[list]
+[*]Added: faster ability recharge, at twice, five times, or in about 3 seconds. How long abilities last is not changed.
+[*]Added: unlimited consumables. Healing injectors, combat stimulants, steroids, prometium cans, melta charges, and buff crates refill about half a second after each use.
+[*]Fixed: with unlimited reserve, heavy weapons (heavy bolter, plasma incinerator, melta, and las fusil), the plasma pistol, and the plasma exterminator ran dry and could not be reloaded. They have no reload, so their magazines now never empty.
+[*]Changed: checked every option against the patch {game_version} game files. No edits were needed to the existing options. The bundled Astartes Overhaul support is still built on Overhaul {overhaul_version}.
+[/list]
+[b]2.1.0[/b] (tested on patch 15.2)
+[list]
+[*]Added: Astartes Overhaul support. The installer has a Compatibility group with an option that installs every option as a version built on Astartes Overhaul {overhaul_version}. The Space Marine Power Tools paks must be listed above the Overhaul pak in pak_config.yaml.
+[*]Added: unlock weapon perks. Every weapon perk is free and both perks in an exclusive pair can be taken.
+[*]Fixed: heroic weapon versions looked unlocked but could not be equipped. They now keep their honor shop lock and cost no honor.
+[/list]
+[b]2.0.0[/b] (tested on patch 15.2)
 [list]
 [*]Changed: renamed from Unlimited Ammo to Space Marine Power Tools. The installer now lists eight options and requires at least one.
 [*]Added: perfect accuracy, invulnerable, bonus damage, immovable, unlock all weapon versions, and unlock weapon skins.
 [*]Changed: the options install as five paks (Combat, Abilities, Difficulty, WeaponUnlock, and SkinUnlock) instead of one pak per ammo mode and one for grenades. Remove the old Unlimited Ammo paks if they remain after updating.
-[*]Changed: the Patcher file now asks which options to install, the same as the installer.
 [/list]
 [b]1.1.0[/b] (tested on patch 15.2)
 [list]

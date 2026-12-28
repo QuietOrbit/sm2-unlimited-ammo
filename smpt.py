@@ -11,13 +11,19 @@ mod is built from your installed game, so rerun it after every game update.
 Options:
     --ammo reserve|no-reload   infinite reserve ammo, or bottomless magazines (also no overheat)
     --grenades                 frag, krak and shock grenades refill almost at once
+    --consumables              healing injector, combat stimulants, steroids, prometium can, melta
+                               charge and buff crate refill almost at once
+    --recharge 2x|5x|fast      class abilities recharge twice as fast, five times as fast, or in about
+                               3 seconds; drain rates are untouched, so abilities still end as normal
     --spread PERCENT           weapon spread as a percent of normal; 0 is perfect accuracy
     --invulnerable             take no damage from enemies, explosions or teammates
     --damage PERCENT           your firearm and melee damage as a percent of normal; 200 is double
     --no-knockback             enemy attacks, melee and ranged, no longer push or stagger you,
                                and your own grenades and explosions stop pushing and hurting you
     --unlock-weapons           every weapon version unlocks without spending experience, money
-                               or blueprint data (heroic versions are untested)
+                               or blueprint data, and heroic versions cost no honor
+    --unlock-perks             every weapon perk costs nothing, and both perks in an exclusive
+                               pair can be taken
     --unlock-skins             weapon skins that are earned in honor shop, horde mode, missions
                                and the research center unlock; DLC and Twitch skins stay locked
 
@@ -27,8 +33,8 @@ scales damage per source before it splits between them.
 
 An enabled Astartes Overhaul is detected and built on top of, like build_mod.py.
 SMPT replaces any Unlimited Ammo paks that are installed, since it covers the same files.
-PvP combat data is never touched. --unlock-weapons is the one exception: the game keeps
-weapon progression in a single file, so it unlocks versions in PvP too.
+PvP combat data is never touched. --unlock-weapons and --unlock-perks are the exceptions: the
+game keeps weapon progression and perks in single files, so they apply in PvP too.
 """
 import argparse
 import re
@@ -43,8 +49,8 @@ import build_mod as b
 # Two paks that replace the same file would override each other, so every option that
 # touches a file lives in the same family.
 COMBAT, ABILITIES, DIFFICULTY = "Combat", "Abilities", "Difficulty"
-WEAPON_UNLOCK, SKIN_UNLOCK = "WeaponUnlock", "SkinUnlock"
-FAMILIES = [COMBAT, ABILITIES, DIFFICULTY, WEAPON_UNLOCK, SKIN_UNLOCK]
+WEAPON_UNLOCK, SKIN_UNLOCK, PERK_UNLOCK = "WeaponUnlock", "SkinUnlock", "PerkUnlock"
+FAMILIES = [COMBAT, ABILITIES, DIFFICULTY, WEAPON_UNLOCK, SKIN_UNLOCK, PERK_UNLOCK]
 # "SMPT.pak" is the single pak that earlier local builds installed.
 MANAGED = [*(f"SMPT_{family}.pak" for family in FAMILIES), "SMPT.pak", *b.MANAGED_PAKS]
 
@@ -53,10 +59,17 @@ AMMO_MODES = ["reserve", "no-reload"]
 SPREAD_LEVELS = [50, 0]
 DAMAGE_LEVELS = [150, 200, 300]
 
+# The items the player carries in the equipment slots, besides grenades. They sit in the same
+# ability library as grenades and recharge the same way.
+CONSUMABLES = ["equipment_healing_injector", "equipment_combat_stimulants", "equipment_steroids",
+               "equipment_prometium_can", "equipment_melta_charge", "equipment_buff_crate"]
+
 DAMAGER_FILE = "ssl/damage/damager/damager_descriptions_library.sso"
 DIFFICULTY_FILE = "ssl/game_mode/difficulty_system/difficulty_presets_library.sso"
 MASTERY_FILE = "ssl/main/user/progression/weapons_mastery/weapon_mastery_progression_library.sso"
 APPEARANCE_FILE = "ssl/main/user/progression/weapons_mastery/appearance/weapon_appearance_library_pve.sso"
+PERKS_FILE = "ssl/main/user/progression/weapons_mastery/perks/weapon_perks_progression_library.sso"
+HONOR_SHOP_FILE = "ssl/main/user/honor_shop/honor_shop_library.sso"
 
 WEAPON_REQUIREMENT = re.compile(
     r"^(?P<head>[ \t]*(?:requiredExperience|requiredBlueprintData|moneyCost|blueprintDataToMaster)   =   )(?P<value>[\d.]+)$")
@@ -73,9 +86,10 @@ TOP_LEVEL = re.compile(r"^   (?P<name>\w+)   =   \{$")
 
 PLAYER_ABILITY = re.compile(r"^ability_\w+$")
 ABILITY_SPEED = re.compile(r"^(?P<head>[ \t]*recoverSpeed   =   )(?P<value>[\d.]+)$")
-ABILITY_ZEROED = re.compile(r"^(?P<head>[ \t]*(?:regenStartingDelay|energyDrainRate|drainPerEvent)   =   )[\d.]+$")
 ABILITY_DRAIN_RATE = re.compile(r"^[ \t]*energyDrainRate   =   (?P<value>[\d.]+)$")
-ABILITY_REFILL_SPEED = 200  # energy per second; one charge costs 100
+RECHARGE_LEVELS = ["2x", "5x", "fast"]
+RECHARGE_MULTIPLIERS = {"2x": 2, "5x": 5}
+RECHARGE_FAST_SPEED = 34  # energy per second; a full bar is 100, so about 3 seconds
 
 ENEMY_DAMAGER_GROUPS = {"ai_special", "ai_firearm"}
 # Enemy damagers that live in groups shared with the player's own, so they're named one by one.
@@ -118,42 +132,31 @@ def patch_spread(text: str, percent: float) -> tuple[str, int]:
     return "\r\n".join(lines), changed
 
 
-def patch_abilities(text: str) -> tuple[str, int]:
-    """Make class abilities refill at once and stop draining. Returns (text, abilities patched).
+def patch_recharge(text: str, level: str) -> tuple[str, int]:
+    """Speed up how fast class abilities recharge. Returns (text, abilities patched).
 
-    Only the abilities that run on an energy resource are touched; grenades are
-    handled by build_mod.patch_grenades. An ability that drains energy while it is active
-    stays active until the drain empties it, so refilling it faster than it drains would
-    leave it on with no way to end it. Those abilities are left exactly as the game has them.
+    "2x" and "5x" multiply each ability's recoverSpeed. "fast" raises it to about 34 energy
+    per second, so a full bar (100) comes back in roughly 3 seconds. Drain rates are never
+    touched, so an ability still ends the way the game intends.
 
-    Not offered by the installer or the command line for now.
+    Barrier was tested in game: recharge does not run while an ability is active, so a draining
+    ability still ends when its drain empties it and then refills at the new speed.
     """
     lines = text.split("\r\n")
-    sustained: set[str] = set()
-    ability = None
-    for line in lines:
-        top = TOP_LEVEL.match(line)
-        if top:
-            ability = top.group("name") if PLAYER_ABILITY.match(top.group("name")) else None
-        m = ABILITY_DRAIN_RATE.match(line)
-        if ability and m and float(m.group("value")) > 0:
-            sustained.add(ability)
-
     ability = None
     patched: set[str] = set()
     for i, line in enumerate(lines):
         top = TOP_LEVEL.match(line)
         if top:
             ability = top.group("name") if PLAYER_ABILITY.match(top.group("name")) else None
-        if ability is None or ability in sustained:
-            continue
         m = ABILITY_SPEED.match(line)
-        if m:
-            lines[i] = f"{m.group('head')}{max(float(m.group('value')), ABILITY_REFILL_SPEED):g}"
+        if not (ability and m):
+            continue
+        old = float(m.group("value"))
+        new = max(old, RECHARGE_FAST_SPEED) if level == "fast" else old * RECHARGE_MULTIPLIERS[level]
+        if new != old:
+            lines[i] = f"{m.group('head')}{new:g}"
             patched.add(ability)
-        m = ABILITY_ZEROED.match(line)
-        if m:
-            lines[i] = f"{m.group('head')}0"
     if not patched:
         raise b.FormatChanged("no class ability energy settings found")
     return "\r\n".join(lines), len(patched)
@@ -298,26 +301,30 @@ def remove_blocks(text: str, names: set[str]) -> tuple[str, dict[str, int]]:
     """Delete every block whose key is in `names`. Returns (text, blocks removed per name)."""
     out: list[str] = []
     removed: dict[str, int] = {}
-    close = None
+    depth = 0
     for line in text.split("\r\n"):
-        if close is not None:
-            if line == close:
-                close = None
+        if depth:
+            # Count braces rather than matching the closing line, which can carry trailing spaces.
+            depth += line.count("{") - line.count("}")
             continue
-        m = BLOCK_START.match(line)
+        m = BLOCK_START.match(line.rstrip())
         if m and m.group("name") in names:
-            close = f"{m.group('indent')}}}"
+            depth = 1
             removed[m.group("name")] = removed.get(m.group("name"), 0) + 1
             continue
         out.append(line)
+    if depth:
+        raise b.FormatChanged("a block ran to the end of the file while removing locks")
     return "\r\n".join(out), removed
 
 
 def patch_unlock_weapons(text: str) -> tuple[str, int]:
-    """Zero what every weapon tier and version costs and drop the honor shop locks.
+    """Zero what every weapon tier and version costs. Returns (text, requirements zeroed).
 
-    Returns (text, requirements zeroed). The game keeps PvE and PvP weapon progression
-    in this one file, so the change reaches both.
+    The honor shop locks stay. They sit on heroic versions only, and a heroic version
+    equips only after it is bought, so removing the lock leaves a version that looks
+    open and can't be equipped. The game keeps PvE and PvP weapon progression in this
+    one file, so the change reaches both.
     """
     lines = text.split("\r\n")
     zeroed = 0
@@ -326,10 +333,75 @@ def patch_unlock_weapons(text: str) -> tuple[str, int]:
         if m and float(m.group("value")) != 0:
             lines[i] = f"{m.group('head')}0"
             zeroed += 1
-    text, locks = remove_blocks("\r\n".join(lines), {"honorShopLock"})
-    if zeroed == 0 or not locks:
+    if zeroed == 0:
         raise b.FormatChanged("no weapon unlock requirements found")
-    return text, zeroed + locks["honorShopLock"]
+    return "\r\n".join(lines), zeroed
+
+
+HONOR_ITEM_COST = re.compile(r"^(?P<head>[ \t]*cost   =   )(?P<value>[\d.]+)$")
+WEAPON_VERSION_REWARD = re.compile(r"^[ \t]*RewardObject\w*Version   =   \{$")
+
+
+def patch_free_heroics(text: str) -> tuple[str, int]:
+    """Make every weapon version in the honor shop cost nothing. Returns (text, prices zeroed).
+
+    Armor and other rewards keep their prices. Only items that hand out a weapon version change.
+    """
+    lines = text.split("\r\n")
+    shop_end = next((i for i, line in enumerate(lines) if line.startswith("orderedItemsByCategory")), len(lines))
+    starts = [i for i in range(shop_end) if TOP_LEVEL.match(lines[i])]
+    zeroed = 0
+    for first, last in zip(starts, [*starts[1:], shop_end]):
+        if not any(WEAPON_VERSION_REWARD.match(line) for line in lines[first:last]):
+            continue
+        for i in range(first, last):
+            m = HONOR_ITEM_COST.match(lines[i])
+            if m and float(m.group("value")) != 0:
+                lines[i] = f"{m.group('head')}0"
+                zeroed += 1
+    if zeroed == 0:
+        raise b.FormatChanged("no honor shop weapon versions found")
+    return "\r\n".join(lines), zeroed
+
+
+PERK_UID = re.compile(r"^(?P<indent>[ \t]*)perkUid   =   ")
+PERK_TYPE = re.compile(r"^(?P<indent>[ \t]*)type   =   ")
+
+
+PERK_BLOCKERS = re.compile(r"^[ \t]*blockedByPerks   =   \[\s*$")
+
+
+def patch_unlock_perks(text: str) -> tuple[str, int]:
+    """Make the whole weapon perk tree free and open. Returns (text, perks changed).
+
+    The perk library has no price fields. A perk can carry an optional `cost`, so the
+    price is the game's default until one is written. This adds that field as zero and
+    drops every blockedByPerks list, so both perks in an exclusive pair can be taken.
+    """
+    out: list[str] = []
+    perk_indent = None
+    changed = 0
+    skipping = False
+    for line in text.split("\r\n"):
+        if skipping:
+            skipping = "]" not in line
+            continue
+        if PERK_BLOCKERS.match(line):
+            skipping = True
+            continue
+        out.append(line)
+        uid = PERK_UID.match(line)
+        if uid:
+            perk_indent = uid.group("indent")
+            continue
+        kind = PERK_TYPE.match(line)
+        if perk_indent is not None and kind and kind.group("indent") == perk_indent:
+            out.append(f"{perk_indent}cost   =   0")
+            changed += 1
+            perk_indent = None
+    if changed == 0:
+        raise b.FormatChanged("no weapon perks found")
+    return "\r\n".join(out), changed
 
 
 def patch_unlock_skins(text: str) -> tuple[str, int]:
@@ -340,18 +412,20 @@ def patch_unlock_skins(text: str) -> tuple[str, int]:
     return text, sum(removed.values())
 
 
-def options(ammo=None, grenades=False, spread=None, ability=False, invulnerable=False,
-            damage=None, no_knockback=False, unlock_weapons=False, unlock_skins=False) -> argparse.Namespace:
-    return argparse.Namespace(ammo=ammo, grenades=grenades, spread=spread, ability=ability,
+def options(ammo=None, grenades=False, spread=None, recharge=None, invulnerable=False,
+            damage=None, no_knockback=False, unlock_weapons=False, unlock_skins=False, unlock_perks=False,
+            consumables=False) -> argparse.Namespace:
+    return argparse.Namespace(ammo=ammo, grenades=grenades, consumables=consumables, spread=spread, recharge=recharge,
                               invulnerable=invulnerable, damage=damage, no_knockback=no_knockback,
-                              unlock_weapons=unlock_weapons, unlock_skins=unlock_skins)
+                              unlock_weapons=unlock_weapons, unlock_skins=unlock_skins,
+                              unlock_perks=unlock_perks)
 
 
 def chosen(opts: argparse.Namespace) -> bool:
     """True when at least one option is switched on."""
-    return bool(opts.ammo or opts.grenades or opts.spread is not None or opts.ability
+    return bool(opts.ammo or opts.grenades or opts.consumables or opts.spread is not None or opts.recharge
                 or opts.invulnerable or opts.damage is not None or opts.no_knockback
-                or opts.unlock_weapons or opts.unlock_skins)
+                or opts.unlock_weapons or opts.unlock_skins or opts.unlock_perks)
 
 
 def family_parts(opts: argparse.Namespace) -> dict[str, list[str]]:
@@ -362,11 +436,13 @@ def family_parts(opts: argparse.Namespace) -> dict[str, list[str]]:
                  *([f"Spread{opts.spread:g}"] if opts.spread is not None else []),
                  *(["NoKnockback"] if opts.no_knockback else [])],
         ABILITIES: [*(["Grenades"] if opts.grenades else []),
-                    *(["Abilities"] if opts.ability else [])],
+                    *(["Consumables"] if opts.consumables else []),
+                    *([f"Recharge{opts.recharge}"] if opts.recharge else [])],
         DIFFICULTY: [*(["Invulnerable"] if opts.invulnerable else []),
                      *([f"Damage{opts.damage:g}"] if opts.damage is not None else [])],
         WEAPON_UNLOCK: ["Versions"] if opts.unlock_weapons else [],
         SKIN_UNLOCK: ["Skins"] if opts.unlock_skins else [],
+        PERK_UNLOCK: ["Perks"] if opts.unlock_perks else [],
     }
 
 
@@ -375,21 +451,24 @@ def family_of(name: str) -> str:
         return ABILITIES
     if name == DIFFICULTY_FILE:
         return DIFFICULTY
-    if name == MASTERY_FILE:
+    if name in (MASTERY_FILE, HONOR_SHOP_FILE):
         return WEAPON_UNLOCK
     if name == APPEARANCE_FILE:
         return SKIN_UNLOCK
+    if name == PERKS_FILE:
+        return PERK_UNLOCK
     return COMBAT
 
 
 def patch_files(read, game_names: list[str], opts: argparse.Namespace) -> tuple[dict[str, str], dict[str, str], dict[str, int]]:
     """Apply the chosen options. Returns (patched files, original files, settings changed per option)."""
     wanted = [b.AMMO_FILES if (opts.ammo or opts.spread is not None or opts.no_knockback) else [],
-              [b.ABILITY_FILE] if (opts.ability or opts.grenades) else [],
+              [b.ABILITY_FILE] if (opts.recharge or opts.grenades or opts.consumables) else [],
               [DAMAGER_FILE] if opts.no_knockback else [],
               [DIFFICULTY_FILE] if (opts.invulnerable or opts.damage is not None) else [],
-              [MASTERY_FILE] if opts.unlock_weapons else [],
-              [APPEARANCE_FILE] if opts.unlock_skins else []]
+              [MASTERY_FILE, HONOR_SHOP_FILE] if opts.unlock_weapons else [],
+              [APPEARANCE_FILE] if opts.unlock_skins else [],
+              [PERKS_FILE] if opts.unlock_perks else []]
     names = list(dict.fromkeys(name for group in wanted for name in group))
     enemy_melee = [n for n in game_names if opts.no_knockback and ENEMY_MELEE_FILE.match(n)]
     names += enemy_melee
@@ -402,6 +481,7 @@ def patch_files(read, game_names: list[str], opts: argparse.Namespace) -> tuple[
             continue
         if opts.ammo:
             files[name], _ = b.patch_clip_settings(files[name], opts.ammo == "no-reload")
+            files[name], _ = b.patch_unreloadable_clips(files[name])
             files[name], _ = b.patch_overheat(files[name])
             files[name], _ = b.patch_launcher_ammo(files[name])
         if opts.spread is not None:
@@ -413,8 +493,10 @@ def patch_files(read, game_names: list[str], opts: argparse.Namespace) -> tuple[
     if b.ABILITY_FILE in files:
         if opts.grenades:
             files[b.ABILITY_FILE] = b.patch_grenades(files[b.ABILITY_FILE])
-        if opts.ability:
-            files[b.ABILITY_FILE], counts["ability"] = patch_abilities(files[b.ABILITY_FILE])
+        if opts.consumables:
+            files[b.ABILITY_FILE] = b.patch_grenades(files[b.ABILITY_FILE], CONSUMABLES)
+        if opts.recharge:
+            files[b.ABILITY_FILE], counts["recharge"] = patch_recharge(files[b.ABILITY_FILE], opts.recharge)
     if opts.no_knockback:
         files[DAMAGER_FILE], counts["no-knockback"] = patch_knockback(files[DAMAGER_FILE])
         files[DAMAGER_FILE], counts["no-knockback self-damage"] = patch_self_damage(files[DAMAGER_FILE])
@@ -430,8 +512,11 @@ def patch_files(read, game_names: list[str], opts: argparse.Namespace) -> tuple[
         files[DIFFICULTY_FILE], counts["damage"] = patch_damage_dealt(files[DIFFICULTY_FILE], opts.damage)
     if opts.unlock_weapons:
         files[MASTERY_FILE], counts["unlock weapons"] = patch_unlock_weapons(files[MASTERY_FILE])
+        files[HONOR_SHOP_FILE], counts["free heroic versions"] = patch_free_heroics(files[HONOR_SHOP_FILE])
     if opts.unlock_skins:
         files[APPEARANCE_FILE], counts["unlock skins"] = patch_unlock_skins(files[APPEARANCE_FILE])
+    if opts.unlock_perks:
+        files[PERKS_FILE], counts["unlock perks"] = patch_unlock_perks(files[PERKS_FILE])
     return files, original, counts
 
 
@@ -488,6 +573,10 @@ def guided() -> argparse.Namespace:
                                           ("r", "reserve ammo never runs out, you still reload", "reserve"),
                                           ("b", "bottomless magazines, no reloading", "no-reload")]),
             grenades=choose("Unlimited grenades (frag, krak and shock)", [off, yes]),
+            consumables=choose("Unlimited consumables (healing injector, stimulants, steroids and more)", [off, yes]),
+            recharge=choose("Faster ability recharge", [("n", "off", None), ("2", "twice as fast", "2x"),
+                                                        ("5", "five times as fast", "5x"),
+                                                        ("f", "a few seconds for most abilities", "fast")]),
             spread=choose("Perfect accuracy", [("n", "off", None), ("h", "half the normal spread", 50),
                                                ("p", "no spread at all", 0)]),
             invulnerable=choose("Invulnerable (no damage from enemies, explosions or teammates)", [off, yes]),
@@ -496,6 +585,7 @@ def guided() -> argparse.Namespace:
             no_knockback=choose("Immovable (enemy attacks and explosions no longer push or stagger you)", [off, yes]),
             unlock_weapons=choose("Unlock all weapon versions", [off, yes]),
             unlock_skins=choose("Unlock weapon skins (DLC and Twitch skins stay locked)", [off, yes]),
+            unlock_perks=choose("Unlock the weapon perk tree (every perk is free)", [off, yes]),
         )
         if chosen(opts):
             return opts
@@ -510,13 +600,15 @@ def main() -> int:
     ap.add_argument("--vanilla", action="store_true", help="build from the base game even if Astartes Overhaul is installed")
     ap.add_argument("--ammo", choices=AMMO_MODES)
     ap.add_argument("--grenades", action="store_true")
+    ap.add_argument("--consumables", action="store_true")
     ap.add_argument("--spread", type=float, metavar="PERCENT")
-    ap.set_defaults(ability=False)  # endless class abilities are off for now, see patch_abilities
+    ap.add_argument("--recharge", choices=RECHARGE_LEVELS)
     ap.add_argument("--invulnerable", action="store_true")
     ap.add_argument("--damage", type=float, metavar="PERCENT")
     ap.add_argument("--no-knockback", action="store_true")
     ap.add_argument("--unlock-weapons", action="store_true")
     ap.add_argument("--unlock-skins", action="store_true")
+    ap.add_argument("--unlock-perks", action="store_true")
     opts = ap.parse_args()
 
     if opts.spread is not None and opts.spread < 0:
